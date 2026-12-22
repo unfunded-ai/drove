@@ -625,7 +625,7 @@ function sendSheet() {
     <p class="small" style="margin-top:-8px">${tr('Leave it empty to use the IRS rate, or type the rate your company pays.')}</p>
     <div class="group" id="s-format"><span class="small strong">${tr('Send it as')}</span>${seg('data-fmt', sheetState.format, ['pdf', 'PDF'], ['csv', tr('Spreadsheet')])}</div>
     <div class="group" id="s-lang"><span class="small strong">${tr('Report language')}</span>${seg('data-rlang', S.settings.reportLang || S.settings.lang, ['en', 'English'], ['es', 'Español'])}</div>
-    <p class="small">${tr('Only Work trips go in. Personal trips stay on this phone.')}</p>
+    <p class="small">${tr('Only Work trips go in. Personal trips stay on this phone.')} ${tr(canShareFiles() ? 'Send opens your phone’s share menu: pick email or text, and who gets it.' : 'Send saves the report as a file. Then attach it to an email.')}</p>
     <button class="btn go" data-act="dosend">${tr('Send')}</button>`, 'send');
   sendSum();
 }
@@ -993,6 +993,8 @@ function pdfReport(rows, name, label, lang) {
   if (pages > 1) for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(9); doc.setTextColor(110); doc.text(trIn(lang, 'Page {i} of {n}', { i, n: pages }), R, 760, { align: 'right' }); }
   return doc.output('blob');
 }
+// (22 Dec 2026, three testers: "who gets the report?") Send hands the file to the phone's share menu when it can, else it saves it.
+function canShareFiles() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'report.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; } }
 async function shareFile(blob, filename) {
   const file = new File([blob], filename, { type: blob.type });
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: filename }); return true; } }

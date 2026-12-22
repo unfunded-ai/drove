@@ -184,6 +184,8 @@ window.DROVE_ES = {
   'Spreadsheet': 'Hoja de cálculo',
   'Report language': 'Idioma del reporte',
   'Only Work trips go in. Personal trips stay on this phone.': 'Solo van los viajes de Trabajo. Los personales se quedan en este celular.',
+  'Send opens your phone’s share menu: pick email or text, and who gets it.': 'Enviar abre el menú para compartir de tu celular: elige correo o mensaje, y a quién se lo mandas.',
+  'Send saves the report as a file. Then attach it to an email.': 'Enviar guarda el reporte como archivo. Luego adjúntalo a un correo.',
   'Send': 'Enviar',
   'Last backup: {date}': 'Última copia: {date}',
   'No backup yet.': 'Todavía no hay copia.',
