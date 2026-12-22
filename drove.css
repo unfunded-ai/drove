@@ -1,0 +1,232 @@
+/* Drove · Unfunded. Calm, Apple-like, plenty of space. */
+:root{--ink:#0B0B0F;--accent:#FF7A00;--go:#B9DE55;--sun:#FFC21A;--bad:#E8402F;--grey:#E8E8ED;--line:#D2D2D7;--soft:#515154;--bg:#F5F5F7;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:400 17px/1.35 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+  padding:0 0 env(safe-area-inset-bottom);min-height:100vh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+input,select{font:400 17px/1.25 var(--font);color:var(--ink)}
+[hidden]{display:none!important}
+
+/* The header stays put, solid, and starts below the phone's clock and battery. Nothing ever slides under the clock, so the phone never blurs the top. */
+.top{position:sticky;top:0;z-index:10;background:var(--bg);max-width:600px;margin:0 auto;padding:calc(18px + var(--top, env(safe-area-inset-top))) 20px 12px;display:flex;align-items:center;justify-content:space-between}
+#app [id],#app button,#app .card{scroll-margin-top:calc(84px + var(--top, env(safe-area-inset-top)))}
+.logo{height:30px;display:block;margin-left:-2px}
+.top-buttons{display:flex;gap:10px}
+.round{width:42px;height:42px;border-radius:50%;background:var(--grey);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;color:var(--ink)}
+#app{max-width:600px;margin:0 auto;padding:10px 20px 140px;display:grid;gap:24px}
+
+.big{font:700 34px/1.1 var(--font);letter-spacing:-.025em}
+.sub{font-size:16px;color:var(--soft);margin-top:-14px}
+.small{font-size:15px;line-height:1.45;color:var(--soft)}
+.sect{font:500 15px/1.2 var(--font);color:var(--soft);padding:0 18px;margin-bottom:-14px}
+.card{background:white;border-radius:16px;padding:18px}
+.list{background:white;border-radius:16px;padding:0 18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 0;width:100%;text-align:left}
+.row+.row{border-top:1px solid var(--line)}
+.row .t{min-width:0}
+.row .t b{display:block;font-weight:400;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .t small{display:block;font-size:14px;color:var(--soft);margin-top:3px}
+.row .m{font-weight:500;white-space:nowrap;flex:none}
+.empty{padding:22px 0;text-align:center;color:var(--soft);font-size:16px}
+
+.logged{background:white;border-radius:16px;padding:16px 18px;display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
+.logged.wait .ck{background:var(--grey)}
+.ck{width:30px;height:30px;border-radius:50%;background:var(--ink);display:flex;align-items:center;justify-content:center;flex:none}
+.ck::after{content:"";width:7px;height:13px;border:solid white;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.logged.wait .ck::after{display:none}
+.logged b{display:block;font-weight:600}
+.logged p{font-size:15px;color:var(--soft);margin-top:2px}
+.tint{color:var(--ink);font-weight:600;font-size:17px;padding:8px 2px}
+.tint.center{display:block;margin:0 auto}
+
+.seg{flex:none;display:grid;grid-template-columns:1fr 1fr;background:var(--grey);border-radius:9px;padding:2px;gap:2px;width:156px}
+.seg button{height:30px;border-radius:7px;font:500 14px/1 var(--font);color:var(--soft)}
+.seg button[aria-pressed="true"]{background:white;color:var(--ink);font-weight:600;box-shadow:0 1px 2px #0000001f}
+.seg.wide{width:100%}.seg.wide button{height:36px;font-size:15px}
+
+.week-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chip{height:38px;border-radius:19px;background:var(--grey);font:500 15px/1 var(--font)}
+.chip:disabled{opacity:.4;cursor:default}
+
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:14px 20px calc(14px + env(safe-area-inset-bottom))}
+.dock>div{max-width:560px;margin:0 auto}
+.btn{width:100%;min-height:50px;border-radius:25px;font:600 17px/1.2 var(--font);background:var(--grey);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0 18px}
+.btn.start{background:var(--sun)}
+.btn.go{background:var(--go)}
+.btn+.btn{margin-top:10px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.add-hand{margin-top:14px;background:white;border:1.5px solid var(--ink)}
+
+.steps{background:white;border-radius:16px;padding:0 18px}
+.steps p{padding:16px 0;font-size:17px}
+.steps p+p{border-top:1px solid var(--line)}
+
+label.f{display:grid;gap:7px;font:500 15px/1.3 var(--font);color:var(--soft)}
+.field{height:48px;width:100%;border:0;border-radius:12px;background:white;padding:0 14px;outline:none}
+.field:focus{box-shadow:0 0 0 4px #0B0B0F0F}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ac-wrap{position:relative}
+.ac{position:absolute;left:0;right:0;top:calc(100% + 6px);background:white;border-radius:14px;box-shadow:0 10px 30px #0000001f,0 0 0 1px #0000000d;padding:6px;z-index:5;display:grid}
+.ac-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;text-align:left}
+.ac-row:hover,.ac-row:focus{background:var(--bg);outline:none}
+.ac-row b{display:block;font-weight:600;color:var(--ink)}
+.ac-row small{display:block;font-size:14px;color:var(--soft);margin-top:2px}
+.ac-row select{height:34px;border-radius:17px;background:var(--grey);border:0;padding:0 12px;font:500 15px/1 var(--font)}
+.switch{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 0;font-size:17px}
+.switch+.switch{border-top:1px solid var(--line)}
+.switch input{-webkit-appearance:none;appearance:none;width:51px;height:31px;border-radius:16px;background:#929298;position:relative;flex:none;cursor:pointer;transition:background .16s}
+.switch input::before{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .16s}
+.switch input:checked{background:var(--ink)}
+.switch input:checked::before{transform:translateX(20px)}
+.note-bad{color:var(--bad);font-size:15px}
+
+#sheet-wrap{position:fixed;inset:0;background:#0B0B0F59;display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom));display:grid;gap:20px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sheet-head h2{font:700 24px/1.2 var(--font);letter-spacing:-.02em}
+.sheet-head .tint{padding:6px 0}
+@media(min-width:700px){#sheet-wrap{align-items:center}.sheet{border-radius:22px;max-height:86vh}}
+
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:white;border-radius:20px;padding:11px 18px;font-size:15px;z-index:30;max-width:90vw;text-align:center}
+
+/* Computer: Today and This week side by side */
+@media(min-width:980px){
+  .top{max-width:1100px;padding:28px 40px 0}
+  .logo{height:36px}
+  #app{max-width:1100px;padding:30px 40px 60px;grid-template-columns:1fr 1fr;gap:56px;align-items:start}
+  #app.one{grid-template-columns:minmax(0,560px);justify-content:center}
+  .col{display:grid;gap:24px;align-content:start}
+  .dock{position:static;border:0;background:none;padding:0}
+  .dock>div{max-width:none}
+}
+@media(max-width:979px){.col{display:grid;gap:24px}.col+.col{margin-top:16px}}
+/* keep long names from pushing the page wider than the phone */
+#app>*,.col>*,.sheet>*,.list,.row,.row .t{min-width:0}
+.row .t{flex:1 1 auto}
+html,body{overflow-x:clip}
+
+.row .t small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list.today .row .t b{white-space:normal}
+
+/* week rows: the trip text is a button too */
+.row button.t{text-align:left;flex:1 1 auto;padding:0}
+.group{display:grid;gap:7px}
+.small.strong{font-weight:500}
+
+/* Guide me: the yellow helper, same as Paid */
+.guide{height:42px;border-radius:21px;padding:0 14px;background:var(--sun);color:var(--ink);font:600 15px/1 var(--font);white-space:nowrap}
+.top-buttons{align-items:center}
+.head-actions{display:flex;align-items:center;gap:14px}
+.btn.guide-big{background:var(--sun)}
+
+/* first screen: four pictures, one idea each */
+.lang{width:220px}
+.how{background:white;border-radius:16px;padding:6px 18px}
+.how-step{display:grid;grid-template-columns:84px 1fr;gap:16px;align-items:center;padding:14px 0}
+.how-step+.how-step{border-top:1px solid var(--line)}
+.how-step .pic{width:84px;height:84px;border-radius:18px;background:var(--bg);display:flex;align-items:center;justify-content:center;position:relative}
+.how-step .pic svg{width:80px;height:80px}
+.how-step b{display:block;font-weight:600;font-size:17px;line-height:1.3}
+.how-step p{font-size:15px;color:var(--soft);margin-top:3px;line-height:1.4}
+.how-step .num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--ink);color:white;font:600 13px/1 var(--font);align-items:center;justify-content:center;position:absolute;top:-6px;left:-6px;box-shadow:0 0 0 3px white}
+
+/* backup reminder card */
+.nudge b{display:block;font-weight:600;margin-bottom:6px}
+.nudge-btns{display:flex;gap:18px;align-items:center;margin-top:12px}
+.nudge-btns .btn{width:auto;min-height:36px;border-radius:18px;padding:0 16px;font-size:15px;background:var(--grey)}
+.nudge-btns .tint{color:var(--soft);font-weight:500;font-size:15px}
+
+/* help topics: one open at a time */
+.help-g{margin:6px 0 -10px}
+#help-list{display:grid;gap:22px}
+.topic{border-bottom:1px solid var(--line)}
+.topic:last-child{border-bottom:0}
+.topic summary{list-style:none;cursor:pointer;padding:15px 26px 15px 0;font-size:17px;line-height:1.35;position:relative}
+.topic summary::-webkit-details-marker{display:none}
+.topic summary::after{content:"";position:absolute;right:4px;top:50%;width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);transition:transform .15s}
+.topic[open] summary{font-weight:600}
+.topic[open] summary::after{transform:translateY(-30%) rotate(-135deg)}
+.topic ol{padding:0 0 4px 22px;display:grid;gap:9px;font-size:16px;line-height:1.45}
+.topic .btn{margin:16px 0 18px;min-height:44px}
+input[type=search].field{-webkit-appearance:none;appearance:none}
+
+/* Show me and Guide me: a yellow line around the real control and a small white card with the same yellow edge */
+.ring{box-shadow:0 0 0 2px var(--sun)!important;border-radius:12px}
+#tour{position:fixed;z-index:40;width:300px;max-width:calc(100vw - 20px);background:white;border:2px solid var(--sun);border-radius:16px;padding:14px 16px;box-shadow:0 8px 28px #0B0B0F33}
+#tour p{font-size:16px;line-height:1.4;margin-top:4px}
+#tour .note-bad{font-size:14px}
+.tour-top{display:flex;justify-content:space-between;align-items:center}
+.tour-top small{font-size:13px;color:var(--soft)}
+.tour-top .tint{padding:0;font-size:15px;font-weight:500;color:var(--soft)}
+.tour-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.tour-btns .chip{height:32px;border-radius:16px;padding:0 14px;font-size:15px}
+.tour-btns .chip:disabled{display:none}
+.chip.dark{background:var(--ink);color:white}
+body:has(.ac) #tour{opacity:0;pointer-events:none}
+
+@media(max-width:979px){#app.one{padding-bottom:220px}}
+
+.tint.quiet{font-weight:500;font-size:15px;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:700px){#tour{left:10px!important;right:10px;width:auto;max-width:none;bottom:calc(10px + env(safe-area-inset-bottom));top:auto!important}}
+[data-act=guide]~.tint,.ring{scroll-margin-top:calc(90px + var(--top, env(safe-area-inset-top)))}
+
+/* first question: automatic or by hand */
+.lead{font:600 22px/1.3 var(--font);letter-spacing:-.01em;margin-bottom:-8px}
+.choices{padding:4px 18px}
+.choice{display:grid;grid-template-columns:72px 1fr 14px;gap:16px;align-items:center;width:100%;text-align:left;padding:16px 0}
+.choice+.choice{border-top:1px solid var(--line)}
+.choice .pic{width:72px;height:72px;border-radius:16px;background:var(--bg);display:flex;align-items:center;justify-content:center}
+.choice .pic svg{width:66px;height:66px}
+.choice b{display:block;font-weight:600;font-size:18px}
+.choice p{font-size:15px;color:var(--soft);margin-top:4px;line-height:1.4}
+.chev{width:9px;height:9px;border:solid #A1A1A6;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.tint.back{justify-self:start;padding:0;font-weight:500;color:var(--soft);font-size:16px}
+.tint.back::before{content:"";display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);margin-right:7px;vertical-align:1px}
+.big .soft{color:var(--soft)}
+.lang-choice{grid-template-columns:1fr 14px;padding:20px 0}
+.lang-choice b{font-size:20px}
+.ac-pick{text-align:left;display:block}
+
+/* Put Drove on your Home Screen (first screen on a phone browser) */
+.lead2{font-size:17px;line-height:1.45;color:var(--soft);margin-top:-10px}
+.inst{list-style:none;background:white;border-radius:16px;padding:4px 18px}
+.inst li{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;padding:14px 0;font-size:17px;line-height:1.4}
+.inst li+li{border-top:1px solid var(--line)}
+.inst-ic{width:44px;height:44px;border-radius:12px;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.inst-ic svg{width:24px;height:24px}
+.inst-ic img{width:44px;height:44px;border-radius:10px}
+.inst-last b{display:block;font-weight:600;margin-bottom:6px}
+.seg.three{grid-template-columns:1fr 1fr 1fr}
+#s-period .pair{margin-top:6px}
+.group{grid-template-columns:minmax(0,1fr)}
+.pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pair label.f,.field{min-width:0}
+input[type=date].field,input[type=time].field{-webkit-appearance:none;appearance:none;display:block}
+/* (20 Dec) iPhone: date and time sit left and in the middle, like every other box */
+input[type=date].field,input[type=time].field{line-height:48px;text-align:left}
+input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-webkit-date-and-time-value{text-align:left;margin:0;padding:0;line-height:48px}
+.card.next b{display:block;font-weight:600;font-size:17px;margin-bottom:6px}
+.choice .rec{display:block;font-size:15px;font-weight:700;font-style:italic;color:var(--soft);margin-top:2px}
+.list.week .row .t b,.list.week .row .t small{white-space:normal;overflow:visible;text-overflow:clip}   /* full place names, wrapping */
+.list.week .row{align-items:flex-start}.list.week .row .seg{margin-top:2px}
+/* a sheet is open: the header stays sharp above the dim (no faded top), with only the logo; the sheet's own Guide me is the one */
+@media(max-width:700px){
+ body:has(#sheet-wrap:not([hidden])) .top{z-index:25}
+ body:has(#sheet-wrap:not([hidden])) .top .top-buttons{visibility:hidden}
+ .sheet{max-height:calc(100vh - 72px - var(--top, env(safe-area-inset-top)));max-height:calc(100dvh - 72px - var(--top, env(safe-area-inset-top)))}
+}
+@media(min-width:701px){body:has(#sheet-wrap:not([hidden])) .top .guide{visibility:hidden}}
+.tint.center .soft{display:block;margin-top:4px;font-weight:400;color:var(--soft);font-size:15px}
+@media(max-width:700px){#tour.up{top:calc(10px + var(--top, env(safe-area-inset-top)))!important;bottom:auto!important}}
+.btn.go.off{opacity:.45}
+
+/* (21 Dec) the And back switch in Add a trip. Phones: under the map link, with no extra room, so Save stays on the screen.
+   Wider screens: on the same line as the map link, so the sheet is no taller than before. */
+.miles-row{display:grid;gap:14px}
+#f-back-row{padding:0}
+@media (min-width:600px){.miles-row{display:flex;justify-content:space-between;align-items:center;gap:24px}}
+/* Made by unfunded.ai */
+.credit{margin:0;padding:0 18px;text-align:left;font-size:14px;line-height:1.45;color:#6E6E73}
+.credit a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;padding:12px 4px;margin:0 -4px}
