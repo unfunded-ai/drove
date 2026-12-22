@@ -1259,5 +1259,7 @@ if (DEMO) { const last = S.trips[S.trips.length - 1]; U.status = { kind: 'logged
 render();
 if (!DEMO && S.onboarded && auto()) checkIn(false).then(catchUp); else if (!DEMO && S.onboarded) catchUp();
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// unfunded.ai counts openings: Drove asks for one empty address, and no place, trip or name is in it. A copy anywhere else counts nothing.
+try { if (!DEMO && self === top && /(^|\.)unfunded\.ai$/.test(location.hostname)) new Image().src = '/opened/drove'; } catch (e) {}
 window.__drove = { state: () => S, checkIn, ui: U, topics: TOPICS, guides: GUIDES, tr };
 })();

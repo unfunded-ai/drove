@@ -34,7 +34,7 @@ To run your own copy, put this folder on any web space that has https (a browser
 
 ## What is here
 
-Plain JavaScript. No framework, no build step, no server, and no analytics in the code. (On unfunded.ai itself, Cloudflare counts page views, without cookies. A copy anywhere else does not.)
+Plain JavaScript. No framework, no build step, no server. On unfunded.ai itself, Cloudflare counts page views, without cookies, and opening Drove asks for one empty address (`/opened/drove`), so the openings can be counted. No place, trip or name is in it. A copy anywhere else does neither. How unfunded.ai counts: [Privacy](https://unfunded.ai/license/#privacy).
 
 - `drove.js` is the whole app. `drove-es.js` is the Spanish. `drove.css` is the look. `sw.js` keeps the app's own files for offline use.
 - Trips stay in the browser's storage on the phone. Once a month Drove asks for a backup file.
@@ -47,4 +47,4 @@ Addresses and miles © [OpenStreetMap](https://www.openstreetmap.org/copyright) 
 
 <p align="center"><a href="https://unfunded.ai/drove/"><b>unfunded.ai/drove</b></a> · <a href="https://unfunded.ai/apps/">All the apps</a> · <a href="https://unfunded.ai/journal/">Journal</a> · <a href="LICENSE">License</a></p>
 
-<p align="center">Free (PolyForm Noncommercial 1.0.0, with one added permission): use it for the miles you drive for your own work or business; read it, change it, share it, just don't sell the app.<br>Made at <a href="https://unfunded.ai"><b>unfunded.ai</b></a>. Real software by one person.</p>
+<p align="center">Free (PolyForm Noncommercial 1.0.0, with one added permission): use it for the miles you drive for your own work or business; read it, change it, share it, just don't sell the app.<br>Made at <a href="https://unfunded.ai"><b>unfunded.ai</b></a>. Real software by one person. AI writes the code: <a href="https://unfunded.ai/about/">how it is made</a>.</p>
