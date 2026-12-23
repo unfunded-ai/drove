@@ -4,21 +4,26 @@
    Languages: English and Central American Spanish (drove-es.js). Help, Show me tours and Guide me are below. */
 'use strict';
 (() => {
-// Some iPhones draw an installed web app under the clock but report no room for it (safe area 0).
-// Then the header gets the clock's height by hand (--top), so it never sits under the clock, where the phone blurs it.
+// The header sits where Paid's does: right under the clock (22 Dec 2026). An installed app that starts BELOW the clock adds no room
+// at all, whatever the safe area says: on iOS 26.1 and later the app starts below the clock and the safe area still reports the
+// clock's height (WebKit bug 313800), which put the header twice as low. An app drawn UNDER the clock uses the safe area, or the
+// clock's height by hand when it reports none (safe area 0), so it never sits under the clock, where the phone blurs it.
+// Worked out at the start and when the phone turns, never when only the height changes (the keyboard).
+let clockW = -1;
 function clockRoom() {
+  if (innerWidth === clockW) return; clockW = innerWidth;
   const root = document.documentElement;
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   if (!standalone || innerWidth > innerHeight) { root.style.removeProperty('--top'); return; }
+  if (screen.height - innerHeight >= 20) { root.style.setProperty('--top', '0px'); return; }   // starts below the clock
   const probe = document.createElement('div');
   probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
   root.appendChild(probe); const safe = probe.offsetHeight; probe.remove();
-  const underClock = screen.height - innerHeight < 20;   // the page starts at the very top of the screen
-  if (safe >= 20 || !underClock) { root.style.removeProperty('--top'); return; }
+  if (safe >= 20) { root.style.removeProperty('--top'); return; }
   const h = screen.height;
   root.style.setProperty('--top', (h >= 874 ? 62 : h >= 852 ? 59 : h >= 812 ? 47 : 20) + 'px');
 }
-clockRoom(); addEventListener('resize', clockRoom); addEventListener('orientationchange', clockRoom);
+clockRoom(); addEventListener('resize', clockRoom); addEventListener('orientationchange', () => { clockW = -1; setTimeout(clockRoom, 300); });
 const DEMO = new URLSearchParams(location.search).has('demo');   // the phone on unfunded.ai/drove: made-up trips, nothing saved, no location
 const KEY = 'drove.v1';
 const NEAR = 120;            // metres: a stop this close to a saved place is that place
