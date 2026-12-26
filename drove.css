@@ -9,9 +9,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webki
 input,select{font:400 17px/1.25 var(--font);color:var(--ink)}
 [hidden]{display:none!important}
 
-/* The header stays put, solid, and starts below the phone's clock and battery. Nothing ever slides under the clock, so the phone never blurs the top. */
-.top{position:sticky;top:0;z-index:10;background:var(--bg);max-width:600px;margin:0 auto;padding:calc(18px + var(--top, env(safe-area-inset-top))) 20px 12px;display:flex;align-items:center;justify-content:space-between}
-#app [id],#app button,#app .card{scroll-margin-top:calc(84px + var(--top, env(safe-area-inset-top)))}
+/* The header stays put and solid. It is placed like Paid's: the phone keeps the app below its clock by itself. This file never adds room for the clock, and the page never asks to be drawn under it. */
+.top{position:sticky;top:0;z-index:10;background:var(--bg);max-width:600px;margin:0 auto;padding:18px 20px 12px;display:flex;align-items:center;justify-content:space-between}
+#app [id],#app button,#app .card{scroll-margin-top:84px}
 .logo{height:30px;display:block;margin-left:-2px}
 .top-buttons{display:flex;gap:10px}
 .round{width:42px;height:42px;border-radius:50%;background:var(--grey);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;color:var(--ink)}
@@ -170,7 +170,7 @@ body:has(.ac) #tour{opacity:0;pointer-events:none}
 
 .tint.quiet{font-weight:500;font-size:15px;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:700px){#tour{left:10px!important;right:10px;width:auto;max-width:none;bottom:calc(10px + env(safe-area-inset-bottom));top:auto!important}}
-[data-act=guide]~.tint,.ring{scroll-margin-top:calc(90px + var(--top, env(safe-area-inset-top)))}
+[data-act=guide]~.tint,.ring{scroll-margin-top:90px}
 
 /* first question: automatic or by hand */
 .lead{font:600 22px/1.3 var(--font);letter-spacing:-.01em;margin-bottom:-8px}
@@ -215,11 +215,11 @@ input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-web
 @media(max-width:700px){
  body:has(#sheet-wrap:not([hidden])) .top{z-index:25}
  body:has(#sheet-wrap:not([hidden])) .top .top-buttons{visibility:hidden}
- .sheet{max-height:calc(100vh - 72px - var(--top, env(safe-area-inset-top)));max-height:calc(100dvh - 72px - var(--top, env(safe-area-inset-top)))}
+ .sheet{max-height:calc(100vh - 72px);max-height:calc(100dvh - 72px)}
 }
 @media(min-width:701px){body:has(#sheet-wrap:not([hidden])) .top .guide{visibility:hidden}}
 .tint.center .soft{display:block;margin-top:4px;font-weight:400;color:var(--soft);font-size:15px}
-@media(max-width:700px){#tour.up{top:calc(10px + var(--top, env(safe-area-inset-top)))!important;bottom:auto!important}}
+@media(max-width:700px){#tour.up{top:10px!important;bottom:auto!important}}
 .btn.go.off{opacity:.45}
 
 /* (21 Dec) the And back switch in Add a trip. Phones: under the map link, with no extra room, so Save stays on the screen.
