@@ -713,9 +713,15 @@ function sendSheet() {
     <p class="small" style="margin-top:-8px">${tr('Leave it empty to use the IRS rate, or type the rate your company pays.')}</p>
     <div class="group" id="s-format"><span class="small strong">${tr('Send it as')}</span>${seg('data-fmt', sheetState.format, ['pdf', 'PDF'], ['csv', tr('Spreadsheet')])}</div>
     <div class="group" id="s-lang"><span class="small strong">${tr('Report language')}</span>${seg('data-rlang', S.settings.reportLang === 'es' ? 'es' : 'en', ['en', 'English'], ['es', 'Español'])}</div>
+    <p class="small" id="s-why-note" style="margin-top:-8px" ${whyNote().show ? '' : 'hidden'}>${esc(whyNote().text)}</p>
     <p class="small">${tr('Only Work trips go in. Personal trips stay on this phone.')} ${tr(canShareFiles() ? 'Send opens your phone’s share menu: pick email or text, and who gets it.' : 'Send saves the report as a file. Then attach it to an email.')}</p>
     <button class="btn go" data-act="dosend">${tr('Send')}</button>`, 'send');
   sendSum();
+}
+// (27 Dec 2026) said on the Send report sheet only when the report is in another language than the app: that is the only time the notes are sent off
+function whyNote() {
+  const r = S.settings.reportLang === 'es' ? 'es' : 'en', a = S.settings.lang === 'es' ? 'es' : 'en';
+  return { show: !DEMO && r !== a, text: tr(r === 'en' ? 'What you typed under Why is translated into English for this report. Only those words go to unfunded.ai for that. Nothing is kept.' : 'What you typed under Why is translated into Spanish for this report. Only those words go to unfunded.ai for that. Nothing is kept.') };
 }
 function settingsSheet() {
   const home = S.settings.homeId && place(S.settings.homeId);
@@ -841,6 +847,7 @@ const TOPICS = [
     'Drove looks at where you are only when you open it.',
     'To find addresses and road miles, it asks the free OpenStreetMap service. It sends the map points and the places you type, never your name.',
     'Your trips and reports never leave your phone unless you send them.',
+    'If you send a report in a different language than you use Drove in, only the words you typed under Why go to unfunded.ai, to be translated. Nothing is kept.',
     'Addresses and miles © OpenStreetMap contributors.'] },
   { g: 'Your data', t: 'Español', k: 'spanish espanol idioma language', s: [
     'Open Settings and choose Español under Language.',
@@ -1087,6 +1094,31 @@ function pdfReport(rows, name, label, lang) {
   if (pages > 1) for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(9); doc.setTextColor(110); doc.text(trIn(lang, 'Page {i} of {n}', { i, n: pages }), R, 760, { align: 'right' }); }
   return doc.output('blob');
 }
+// A report in another language than the app: the Why notes go into the report in the report's language. Only those words and the language
+// are sent, to unfunded.ai, which keeps nothing. The Send report sheet says so right where that language is picked (whyNote).
+// The report is never held up for it: offline, an error, a slow or odd answer, and the note goes in as typed. The record on the phone is not touched.
+// The wait stays under the few seconds a phone allows between the tap on Send and its share menu.
+const WHY_WAIT_MS = 3800;
+async function translateWhy(rows, lang) {
+  if (lang === (S.settings.lang === 'es' ? 'es' : 'en')) return rows;   // a report in the app's own language: nothing is sent, the notes go in as typed
+  if (DEMO || navigator.onLine === false || !/(^|\.)unfunded\.ai$/.test(location.hostname)) return rows;   // a copy anywhere else sends nothing
+  const notes = [...new Set(rows.map(r => r.why).filter(w => /\p{L}/u.test(w) && w.length <= 200))].slice(0, 100);
+  if (!notes.length) return rows;
+  const done = new Map(), c = new AbortController(), timer = setTimeout(() => c.abort(), WHY_WAIT_MS);
+  const ask = async part => {
+    try {
+      const r = await fetch('/api/drove-translate', { method: 'POST', credentials: 'omit', cache: 'no-store', signal: c.signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: lang, notes: part }) });
+      const j = r.ok ? await r.json() : null;
+      if (j && Array.isArray(j.notes) && j.notes.length === part.length)
+        part.forEach((n, i) => { const t = j.notes[i]; if (typeof t === 'string' && t.trim() && t.length <= 300) done.set(n, t); });
+    } catch (e) {}
+  };
+  const parts = []; for (let i = 0; i < notes.length; i += 25) parts.push(notes.slice(i, i + 25));
+  await Promise.all(parts.map(ask));
+  clearTimeout(timer);
+  return rows.map(r => done.has(r.why) ? Object.assign({}, r, { why: done.get(r.why) }) : r);
+}
 // (22 Dec 2026, three testers: "who gets the report?") Send hands the file to the phone's share menu when it can, else it saves it.
 function canShareFiles() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'report.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; } }
 async function shareFile(blob, filename) {
@@ -1242,20 +1274,31 @@ const actions = {
     toast(tr(all ? 'Split in two trips' : 'Split in two. Tap a trip to type its miles.'));
   },
   deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); clearUndo(); save(); closeSheet(); render(); } },
-  async dosend() {
+  async dosend(el) {
+    if (sheetState.sending) return;
     const name = val('#s-name'), rate = val('#s-rate').replace(',', '.');
     if (rate && !(parseFloat(rate) > 0)) return toast(tr('Type the rate like 0.70, or leave it empty.'));
     S.settings.name = name; S.settings.rate = rate; save();
     const lang = S.settings.reportLang === 'es' ? 'es' : 'en';   // English unless Español was picked on this sheet
-    const keep = S.settings.lang; S.settings.lang = lang; const rows = reportRows(sheetState.from, sheetState.to); S.settings.lang = keep;
+    const keep = S.settings.lang; S.settings.lang = lang; let rows = reportRows(sheetState.from, sheetState.to); S.settings.lang = keep;
     if (!rows.length) return toast(tr('No Work trips in these dates.'));
     const a = parseYmd(sheetState.from), b = parseYmd(sheetState.to);
     const label = rangeText(a, b, lang) + ', ' + b.getFullYear();
     const fname = `${trIn(lang, 'Mileage')} ${ymd(a)} ${trIn(lang, 'to')} ${ymd(b)}${name ? ' ' + name.replace(/[^\p{L}\p{N} ._-]/gu, '') : ''}`;
-    let blob;
-    if (sheetState.format === 'csv') blob = csvReport(rows, name, label, lang);
-    else { if (!window.jspdf) return toast(tr('One moment, the PDF maker is still loading.')); blob = pdfReport(rows, name, label, lang); }
-    if (await shareFile(blob, fname + (sheetState.format === 'csv' ? '.csv' : '.pdf'))) { closeSheet(); toast(tr('Report ready')); }
+    const format = sheetState.format;
+    if (format !== 'csv' && !window.jspdf) return toast(tr('One moment, the PDF maker is still loading.'));
+    sheetState.sending = true; el.disabled = true;
+    const slow = setTimeout(() => { el.textContent = tr('Making the report…'); }, 400);
+    try {
+      rows = await translateWhy(rows, lang);
+      clearTimeout(slow);
+      if (!el.isConnected) return;   // the sheet was closed while the notes were away
+      const blob = format === 'csv' ? csvReport(rows, name, label, lang) : pdfReport(rows, name, label, lang);
+      if (await shareFile(blob, fname + (format === 'csv' ? '.csv' : '.pdf'))) { closeSheet(); toast(tr('Report ready')); }
+    } finally {
+      clearTimeout(slow); sheetState.sending = false;
+      if (el.isConnected) { el.disabled = false; el.textContent = tr('Send'); }
+    }
   },
   savesettings() {
     keepSettings();
@@ -1300,7 +1343,7 @@ document.addEventListener('click', async e => {
   if (el.dataset.fmt) { press(); sheetState.format = el.dataset.fmt; return; }
   if (el.dataset.period) { press(); S.settings.period = el.dataset.period; save(); [sheetState.from, sheetState.to] = periodRange(el.dataset.period); $('#s-from').value = sheetState.from; $('#s-to').value = sheetState.to; sendSum(); return; }
   if (el.dataset.mode) { press(); const was = auto(); S.settings.mode = el.dataset.mode; save(); if (!was && auto()) { closeSheet(); checkIn(false); } else render(); return; }
-  if (el.dataset.rlang) { press(); S.settings.reportLang = el.dataset.rlang; save(); return; }
+  if (el.dataset.rlang) { press(); S.settings.reportLang = el.dataset.rlang; save(); const n = $('#s-why-note'); if (n) { const w = whyNote(); n.hidden = !w.show; n.textContent = w.text; } return; }
   if (el.dataset.lang) {
     S.settings.lang = el.dataset.lang; save();   // the report's language is its own choice, on the Send report sheet
     if (sheetState.mode === 'settings') { render(); settingsSheet(); } else render();
