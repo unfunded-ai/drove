@@ -1,12 +1,12 @@
 /* Drove keeps its own files for offline use. Trips live in this device's storage. */
 'use strict';
-const revision = 'drove-31';
+const revision = 'drove-33';
 const scope = self.registration.scope;
 const prefix = 'unfunded-drove:' + new URL(scope).pathname + ':';
 const cacheName = prefix + revision;
 const url = path => new URL(path, scope).href;
 const launch = url('Drove.html');
-const assets = new Set(['Drove.html', 'drove.css', 'drove.js', 'drove-es.js', 'jspdf.umd.min.js', 'manifest.webmanifest',
+const assets = new Set(['Drove.html', 'drove.css', 'drove-how.css', 'drove.js', 'drove-how.js', 'drove-es.js', 'jspdf.umd.min.js', 'manifest.webmanifest',
   'drove-logo.svg', 'drove-icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'].map(url));
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>

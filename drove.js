@@ -51,6 +51,9 @@ let S;
 try { S = Object.assign(fresh(), DEMO ? demoState() : JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { S = fresh(); }
 // 20 Dec 2026: people on call drive on weekends too, so every trip now starts as Work. Switched once for those who set up before.
 if (!DEMO && !S.allWork) { S.settings.weekendPersonal = false; S.allWork = true; if (S.onboarded) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+// 27 Dec 2026: the report goes to the office, so it is in English unless the person picks Español on the Send report sheet.
+// Before, it followed the app's language without anyone choosing that. Switched once for those who set up before.
+if (!DEMO && !S.reportEnglish) { S.settings = Object.assign({}, S.settings, { reportLang: 'en' }); S.reportEnglish = true; if (S.onboarded) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 S.settings = Object.assign(fresh().settings, S.settings || {});
 const U = { startStep: null, status: null, weekOffset: 0, lastCheck: 0, busy: false };
 const auto = () => S.settings.mode !== 'manual';
@@ -202,11 +205,11 @@ async function checkIn(firstTime) {
   let here;
   try { here = await where(); }
   catch (e) {
-    U.busy = false;
+    U.busy = false; U.lastCheck = 0;
     return status('off', e && e.code === 1 ? 'Location is off for Drove, so nothing was logged. Tap the question mark, then Allow Drove to see where you are. Or tap Add a trip.'
       : 'Drove could not find where you are right now, so nothing was logged. Try again outside, or write the trip in.');
   }
-  if (here.acc > ROUGH) { U.busy = false; return status('off', 'Drove can\'t get a clear location here, so nothing was logged. Step outside and unlock again, or tap Add a trip.'); }
+  if (here.acc > ROUGH) { U.busy = false; U.lastCheck = 0; return status('off', 'Drove can\'t get a clear location here, so nothing was logged. Step outside and tap the Drove icon again, or tap Add a trip.'); }
   const now = new Date(), today = ymd(now);
   let p = nearest(here, Math.max(NEAR, Math.min(here.acc, ROUGH)));
   const last = S.last;
@@ -243,7 +246,7 @@ function undoLast() {
   S.last = st.undo.last;
   if (st.undo.placeId && !S.trips.some(t => t.fromId === st.undo.placeId || t.toId === st.undo.placeId) && S.settings.homeId !== st.undo.placeId)
     S.places = S.places.filter(p => p.id !== st.undo.placeId);
-  U.lastCheck = 0; save(); status('undone', 'Taken out. Lock and unlock your phone here to log it again, or just drive on.');
+  U.lastCheck = 0; save(); status('undone', 'Taken out. Want it back? Go to your Home Screen and tap the Drove icon. Or just drive on.');
 }
 
 /* ---------- weeks ---------- */
@@ -274,6 +277,57 @@ const PIC = {
   logged: `<svg viewBox="0 0 96 96" aria-hidden="true"><rect x="28" y="8" width="40" height="80" rx="9" fill="#0B0B0F"/><rect x="31" y="14" width="34" height="68" rx="5" fill="#F5F5F7"/><rect x="34" y="26" width="28" height="18" rx="4" fill="#fff"/><circle cx="40" cy="35" r="3.6" fill="#0B0B0F"/><path d="M38.6 35l1 1.1 2-2.2" fill="none" stroke="#fff" stroke-width="1"/><rect x="46" y="31" width="13" height="2.6" rx="1.3" fill="#0B0B0F"/><rect x="46" y="36" width="9" height="2.4" rx="1.2" fill="#D2D2D7"/><g fill="#fff"><rect x="34" y="48" width="28" height="9" rx="2.5"/><rect x="34" y="59" width="28" height="9" rx="2.5"/></g><g fill="#D2D2D7"><rect x="37" y="51.5" width="14" height="2" rx="1"/><rect x="37" y="62.5" width="11" height="2" rx="1"/></g><g fill="#515154"><rect x="54" y="51.5" width="5" height="2" rx="1"/><rect x="54" y="62.5" width="5" height="2" rx="1"/></g></svg>`,
   send: `<svg viewBox="0 0 96 96" aria-hidden="true"><path d="M26 12h34l12 12v60H26z" fill="#fff" stroke="#D2D2D7" stroke-width="2" stroke-linejoin="round"/><path d="M60 12v12h12" fill="none" stroke="#D2D2D7" stroke-width="2" stroke-linejoin="round"/><rect x="33" y="26" width="20" height="4" rx="2" fill="#0B0B0F"/><g fill="#D2D2D7"><rect x="33" y="37" width="32" height="3" rx="1.5"/><rect x="33" y="44" width="32" height="3" rx="1.5"/><rect x="33" y="51" width="32" height="3" rx="1.5"/><rect x="33" y="58" width="24" height="3" rx="1.5"/></g><rect x="40" y="68" width="40" height="14" rx="7" fill="#0B0B0F"/><path d="M53 75h12m-4-4l4 4-4 4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };
+
+/* ---------- how it works: three moving pictures (drove-how.js, drove-how.css), each with written steps ----------
+   A picture is one tap area that opens its steps. On the first screens it sits on the page. Everywhere else it opens in its own
+   layer on top, so Help or a half-filled Send report is still there when it closes. */
+const HOW = window.DROVE_HOW || null;
+if (HOW) Object.assign(PIC, HOW.pics);
+const howWords = t => t.replace(/\[\[([^\]]+)\]\]/g, (m, w) => { const [a, b] = w.split('|'); return esc(a.startsWith('mi:') ? miles(+a.slice(3)) : b ? tr(a, { place: tr(b) }) : tr(a)); });
+const howLink = which => HOW ? `<button class="tint how-link" data-act="how" data-how="${which}">${tr('Show me how')}</button>` : '';
+function howCard(which, onPage) {
+  const h = HOW && HOW[which]; if (!h) return '';
+  return `<div class="card how-card"${onPage ? ' id="how"' : ''}>
+      <button class="how-play" data-act="howsteps" data-how="${which}" aria-label="${tr('Read the steps')}">
+        <span class="how-pic">${howWords(h.svg)}</span>
+        <span class="how-caps">${h.caps.map((c, i) => `<span class="${h.pre}-c${i + 1}">${tr(c)}</span>`).join('')}</span>
+        <span class="how-line">${tr(h.line)}</span>
+      </button>
+      <button class="btn" data-act="howsteps" data-how="${which}">${tr('Read the steps')}</button>
+    </div>`;
+}
+function howSteps(which) {
+  const h = HOW[which]; let steps = h.steps;
+  // a computer has no share menu: there Send saves the report as a file
+  if (which === 'send' && !canShareFiles()) steps = steps.slice(0, 2).concat([['share', 'Tap Send', 'Send saves the report as a file. Then attach it to an email.']]);
+  return `<div class="how">${steps.map(([pic, title, text], i) => `<div class="how-step"><div class="pic"><span class="num">${i + 1}</span>${PIC[pic]}</div><div><b>${tr(title)}</b><p>${tr(text)}</p></div></div>`).join('')}</div>
+    <p class="small how-note">${tr(h.note)}</p>`;
+}
+// all three in one list, in Help and in Settings
+const howList = () => `<div class="list">${['stops', 'byhand', 'send'].map(w => `<button class="row how-row" data-act="how" data-how="${w}"><span class="t"><b>${tr(HOW[w].title)}</b></span><span class="chev"></span></button>`).join('')}</div>`;
+const howState = { which: null, view: null, picture: false };
+function howOpen(which, view) {
+  if (!HOW || !HOW[which]) return;
+  endTour();
+  let w = $('#how-wrap');
+  if (!w) {
+    w = document.createElement('div'); w.id = 'how-wrap'; w.hidden = true;
+    w.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" id="how-sheet"></div>';
+    w.addEventListener('click', e => { if (e.target === w) howClose(true); });
+    document.body.appendChild(w);
+  }
+  if (view === 'picture') howState.picture = true; else if (w.hidden) howState.picture = false;
+  howState.which = which; howState.view = view;
+  const close = `<button class="tint" data-act="howclose">${tr('Close')}</button>`;
+  $('#how-sheet').innerHTML = view === 'picture' ? head(tr(HOW[which].title), close) + howCard(which) : head(tr('The steps'), close) + howSteps(which);
+  w.hidden = false; $('#how-sheet').scrollTop = 0;
+}
+// Close on the steps goes back to the picture it came from
+function howClose(all) {
+  const w = $('#how-wrap'); if (!w || w.hidden) return;
+  if (!all && howState.view === 'steps' && howState.picture) return howOpen(howState.which, 'picture');
+  w.hidden = true; $('#how-sheet').innerHTML = ''; howState.picture = false;
+}
 
 /* ---------- screens ---------- */
 function header() {
@@ -329,18 +383,17 @@ function statusCard() {
     return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p></div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
   }
   if (st.kind === 'wait') return `<div class="logged wait"><span class="ck"></span><div><b>${tr(st.text)}</b></div><span></span></div>`;
-  if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('When you arrive at your next stop, unlock your phone and open Drove.')}</p></div><span></span></div>`;
+  if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('At every stop, tap the Drove icon.')}</p>${howLink('stops')}</div><span></span></div>`;
   if (st.kind === 'same') {
     const head = /still/.test(st.text) ? "You're still at {place}." : "You're at {place}.";
     if (/Too short/.test(st.text)) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('That drive was too short to count, so nothing was logged.')}</p></div>`;
-    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. When you get to your next stop, unlock your phone and Drove writes down the trip.')}</p></div>`;
-    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr("Just drive. The trip counts from here. When you get there, unlock your phone and Drove writes down the trip with the miles. If Drove isn't on the screen, tap its icon.")}</p></div>`;
+    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. At your next stop, tap the Drove icon. Home counts too.')}</p>${howLink('stops')}</div>`;
+    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Just drive. The trip starts here. At your next stop, tap the Drove icon.')}</p>${howLink('stops')}</div>`;
   }
-  return `<div class="card small">${esc(tr(st.text, st.vars))}</div>`;
+  return `<div class="card small">${esc(tr(st.text, st.vars))}${st.how ? howLink(st.how) : ''}</div>`;
 }
 function renderStart() {
   app.className = 'one';
-  const step = (n, pic, title, text) => `<div class="how-step"><div class="pic"><span class="num">${n}</span>${PIC[pic]}</div><div><b>${tr(title)}</b><p>${tr(text)}</p></div></div>`;
   if (!S.langChosen) {
     // the very first screen: the language, so the rest can be read
     app.innerHTML = `<section class="col">
@@ -394,14 +447,14 @@ function renderStart() {
     return;
   }
   if (!U.startStep) {
-    // the first question: by hand (recommended) or at each stop
+    // the first question: at each stop (recommended since 27 Dec 2026, now that a moving picture explains it) or by hand
     app.innerHTML = `<section class="col">
       <button class="tint back" data-act="langback">${tr('Language')}</button>
       <h1 class="big">${tr('Your mileage book.')}<br>${tr('Almost no work.')}</h1>
       <p class="lead">${tr('How do you want to keep your miles?')}</p>
       <div class="list choices" id="choices">
-        <button class="choice" data-choose="manual"><div class="pic">${PIC.logged}</div><div><b>${tr('I\'ll write them in myself')}</b><span class="rec">${tr('(Recommended)')}</span><p>${tr('Type each trip when it suits you. Drove finds the miles.')}</p></div><span class="chev"></span></button>
-        <button class="choice" data-choose="auto"><div class="pic">${PIC.open}</div><div><b>${tr('At each stop')}</b><p>${tr('Open Drove every time you arrive and it saves the trip. Forget once and that trip is missing.')}</p></div><span class="chev"></span></button>
+        <button class="choice" data-choose="auto"><div class="pic">${PIC.open}</div><div><b>${tr('At each stop')}</b><span class="rec">${tr('(Recommended)')}</span><p>${tr('At every stop, tap the Drove icon. Drove saves the trip. Forgot one? You can add it later.')}</p></div><span class="chev"></span></button>
+        <button class="choice" data-choose="manual"><div class="pic">${PIC.logged}</div><div><b>${tr('I\'ll write them in myself')}</b><p>${tr('Type each trip when it suits you. Drove finds the miles.')}</p></div><span class="chev"></span></button>
       </div>
       <p class="small" style="padding:0 6px">${tr('You can change this later in Settings.')}</p>
     </section>`;
@@ -423,15 +476,7 @@ function renderStart() {
   app.innerHTML = `<section class="col">
     <button class="tint back" data-act="startback">${tr('Back')}</button>
     <h1 class="big">${tr(isAuto ? 'At each stop' : 'I\'ll write them in myself')}</h1>
-    <div class="how" id="how">${isAuto ? `
-      ${step(1, 'job', 'Drive to a job', 'Like every day. Don\'t touch your phone while you drive.')}
-      ${step(2, 'open', 'Open Drove when you get there', 'Just open the app. You don\'t have to tap anything.')}
-      ${step(3, 'logged', 'Drove saves the trip for you', 'It notes where you drove from, where you are now and how many miles. You don\'t type anything.')}
-      ${step(4, 'send', 'When it is due: tap Send report', 'Every week, every two weeks or once a month. Your boss or your accountant gets a list of your work miles.')}` : `
-      ${step(1, 'job', 'Drive to your jobs', 'Like every day.')}
-      ${step(2, 'logged', 'Tap Add a trip', 'Type where you started and where you went. Drove finds the miles.')}
-      ${step(3, 'send', 'When it is due: tap Send report', 'Every week, every two weeks or once a month. Your boss or your accountant gets a list of your work miles.')}`}
-    </div>
+    ${howCard(isAuto ? 'stops' : 'byhand', true)}
     <p class="small" style="padding:0 6px">${tr(isAuto ? 'Drove asks once to see where you are. It looks only when you open it, and everything stays on your phone.' : 'Everything stays on your phone.')}</p>
     <div class="dock"><div><button class="btn start" data-act="tohome">${tr('Next')}</button></div></div>
   </section>`;
@@ -618,6 +663,7 @@ function sendSheet() {
   if (p === 'week' && U.weekOffset === 0 && !rangeTrips(sheetState.from, sheetState.to).length) { const a = parseYmd(sheetState.from), b = parseYmd(sheetState.to); a.setDate(a.getDate() - 7); b.setDate(b.getDate() - 7); if (rangeTrips(ymd(a), ymd(b)).length) [sheetState.from, sheetState.to] = [ymd(a), ymd(b)]; }
   sheetState.format = sheetState.format || 'csv';
   openSheet(`${head(tr('Send report'))}
+    ${howLink('send')}
     <div class="group" id="s-period"><span class="small strong">${tr('The report covers')}</span>
       <div class="seg wide three" role="group"><button data-period="week" aria-pressed="${p === 'week'}">${tr('1 week')}</button><button data-period="2weeks" aria-pressed="${p === '2weeks'}">${tr('2 weeks')}</button><button data-period="month" aria-pressed="${p === 'month'}">${tr('1 month')}</button></div>
       <div class="pair"><label class="f">${tr('From')}<input class="field" type="date" id="s-from" value="${esc(sheetState.from)}"></label><label class="f">${tr('To')}<input class="field" type="date" id="s-to" value="${esc(sheetState.to)}"></label></div></div>
@@ -627,7 +673,7 @@ function sendSheet() {
     <label class="f">${tr('Rate per mile')}<input class="field" id="s-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${irsRate(sheetState.from) !== irsRate(sheetState.to) ? tr('IRS rate, by trip date') : tr('IRS rate ({rate})', { rate: (irsRate(sheetState.to) / 1000).toFixed(3).replace(/0$/, '') })}"></label>
     <p class="small" style="margin-top:-8px">${tr('Leave it empty to use the IRS rate, or type the rate your company pays.')}</p>
     <div class="group" id="s-format"><span class="small strong">${tr('Send it as')}</span>${seg('data-fmt', sheetState.format, ['pdf', 'PDF'], ['csv', tr('Spreadsheet')])}</div>
-    <div class="group" id="s-lang"><span class="small strong">${tr('Report language')}</span>${seg('data-rlang', S.settings.reportLang || S.settings.lang, ['en', 'English'], ['es', 'Español'])}</div>
+    <div class="group" id="s-lang"><span class="small strong">${tr('Report language')}</span>${seg('data-rlang', S.settings.reportLang === 'es' ? 'es' : 'en', ['en', 'English'], ['es', 'Español'])}</div>
     <p class="small">${tr('Only Work trips go in. Personal trips stay on this phone.')} ${tr(canShareFiles() ? 'Send opens your phone’s share menu: pick email or text, and who gets it.' : 'Send saves the report as a file. Then attach it to an email.')}</p>
     <button class="btn go" data-act="dosend">${tr('Send')}</button>`, 'send');
   sendSum();
@@ -639,7 +685,8 @@ function settingsSheet() {
   const lastText = last ? tr('Last backup: {date}', { date: es() ? last.getDate() + ' de ' + M[last.getMonth()] : M[last.getMonth()] + ' ' + last.getDate() }) : tr('No backup yet.');
   openSheet(`${head(tr('Settings'))}
     <div class="group" id="st-lang"><span class="small strong">${tr('Language')}</span>${seg('data-lang', S.settings.lang, ['en', 'English'], ['es', 'Español'])}</div>
-    <div class="group" id="st-mode"><span class="small strong">${tr('Trips are saved')}</span>${seg('data-mode', S.settings.mode === 'manual' ? 'manual' : 'auto', ['manual', tr('By hand')], ['auto', tr('At each stop')])}</div>
+    <div class="group" id="st-mode"><span class="small strong">${tr('Trips are saved')}</span>${seg('data-mode', S.settings.mode === 'manual' ? 'manual' : 'auto', ['auto', tr('At each stop')], ['manual', tr('By hand')])}</div>
+    ${HOW ? `<div class="group" id="st-how"><span class="small strong">${tr('Watch how it works')}</span>${howList()}</div>` : ''}
     <label class="f">${tr('Your name, for reports')}<input class="field" id="st-name" value="${esc(S.settings.name)}" placeholder="${tr('Your name')}"></label>
     <label class="f">${tr('Rate per mile')}<input class="field" id="st-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${tr('IRS rate ({rate})', { rate: (irsRate(ymd(new Date())) / 1000).toFixed(3).replace(/0$/, '') })}"></label>
     <div class="list"><label class="switch" id="st-weekend-row">${tr('Weekend trips count as Personal')}<input type="checkbox" id="st-weekend" ${S.settings.weekendPersonal ? 'checked' : ''}></label><label class="switch" id="st-time-row">${tr('Show the time of each trip')}<input type="checkbox" id="st-time" ${S.settings.showTime ? 'checked' : ''}></label></div>
@@ -660,12 +707,16 @@ function settingsSheet() {
 // Each topic: group, title, extra search words, steps, and an optional Show me tour.
 const TOPICS = [
   { g: 'Start here', t: 'How Drove works', k: 'start begin how works open log automatic empezar como funciona', s: [
+    'At each stop: every time you park, tap the Drove icon on your Home Screen. Drove writes the trip down.',
+    'Tap it when you get back home too. Home counts as a stop.',
+    'Forgot a stop? Tap Add a trip and type where you went. If Drove skipped a stop on the way, tap that trip, then I stopped somewhere on the way.',
+    'You never have to close Drove. If it is already showing when you unlock your phone, you don\'t have to tap anything.',
+    'Each day starts from home by itself. Nothing to tap in the morning.',
     'By hand: after a job, or at the end of the day, tap Add a trip and type where you went. Drove finds the miles.',
-    'At each stop: open Drove when you get to a job, the yard or back home. Drove writes the trip down.',
     'When your report is due, check the list and tap Send report.'], show: 'main' },
-  { g: 'Start here', t: 'By hand or at each stop', k: 'automatic manual by hand choose mode type write each stop automatico mano parada', s: [
+  { g: 'Start here', t: 'At each stop or by hand', k: 'automatic manual by hand choose mode type write each stop automatico mano parada', s: [
+    'At each stop: every time you park, tap the Drove icon, and Drove saves the trip for you.',
     'By hand: tap Add a trip and type where you went. Drove finds the miles.',
-    'At each stop: open Drove every time you arrive, and Drove saves the trip for you.',
     'Change it any time: open Settings and pick By hand or At each stop under Trips are saved.'], show: 'mode' },
   { g: 'Start here', t: 'Put Drove on your Home Screen', k: 'install home screen icon add app iphone android safari chrome instalar icono pantalla', s: [
     'iPhone or iPad: tap Share. In Safari, look at the bottom or under More. In Chrome, look at the top next to the address. In other browsers, open the menu.',
@@ -764,7 +815,8 @@ function helpList(q) {
   const nq = norm(q.trim());
   const list = TOPICS.filter(t => !nq || norm(tr(t.t) + ' ' + t.t + ' ' + t.k + ' ' + t.s.map(x => tr(x)).join(' ')).includes(nq));
   const groups = [...new Set(list.map(t => t.g))];
-  return groups.length ? groups.map(g => `<p class="sect help-g">${tr(g)}</p><div class="list">${list.filter(t => t.g === g).map(t => `
+  const watch = nq || !HOW ? '' : `<p class="sect help-g">${tr('Watch how it works')}</p>${howList()}`;
+  return groups.length ? watch + groups.map(g => `<p class="sect help-g">${tr(g)}</p><div class="list">${list.filter(t => t.g === g).map(t => `
     <details class="topic"><summary>${tr(t.t)}</summary><ol>${t.s.map(x => `<li>${tr(x)}</li>`).join('')}</ol>${t.show ? `<button class="btn" data-show="${t.show}">${tr('Show me')}</button>` : ''}</details>`).join('')}</div>`).join('')
     : `<p class="empty">${tr('Nothing found. Try another word, like miles or report.')}</p>`;
 }
@@ -826,18 +878,18 @@ const val = sel => (($(sel) || {}).value || '').trim();
 const GUIDES = {
   start: () => [
     { sel: '#langs', text: 'Pick English or Español.' },
-    { sel: '[data-choose=auto]', text: 'At each stop: open Drove every time you arrive, and Drove saves the trip for you.' },
+    { sel: '[data-choose=auto]', text: 'At each stop: every time you park, tap the Drove icon, and Drove saves the trip for you.' },
     { sel: '[data-choose=manual]', text: 'Or type your trips yourself. Tap the one you want.' },
-    { sel: '#how', text: 'This is all there is to it.' },
+    { sel: '#how', text: 'Watch how it goes. Or tap Read the steps.' },
     { sel: '[data-act=tohome]', text: 'Tap Next.' },
     { sel: '#h-q', text: 'Type your home address, with the city.' },
     { sel: '[data-act=homefind]', text: 'Tap Find this address, then tap your address in the list.' },
     { sel: '[data-act=begin]', text: U.startStep === 'auto' ? 'Tap Start. Your phone asks if Drove may see where you are. Tap Allow.' : 'Tap Start.' }],
   main: () => [
-    { sel: '#logged', text: 'When you open Drove at a stop, this card shows the trip it just wrote down. Tap Undo if it was a mistake.' },
+    { sel: '#logged', text: 'When you tap the Drove icon at a stop, this card shows the trip it just wrote down. Tap Undo if it was a mistake.' },
     { sel: '#nudge', text: 'Your trips are only on this phone. Tap Save a backup and send the file to your own email.' },
     { sel: '#today .list', text: 'Today\'s trips. Tap one to change it.' },
-    { sel: '[data-act=add]', text: auto() ? 'Forgot to open Drove somewhere? Add the trip here.' : 'After each job, tap here and type where you went.' },
+    { sel: '[data-act=add]', text: auto() ? 'Forgot to tap the Drove icon somewhere? Add the trip here.' : 'After each job, tap here and type where you went.' },
     { sel: '#week .seg', text: 'Each trip is Work or Personal. Every trip starts as Work. Tap Personal on any that weren\'t.' },
     { sel: '[data-act=prev]', text: 'Look at last week or older weeks here.' },
     { sel: '[data-act=send]', text: 'When your report is due, tap Send report to send your Work trips.' },
@@ -857,7 +909,7 @@ const GUIDES = {
     { sel: '#f-toname', text: 'Type another place you\'ve been to, or give this place a name like Oak Hill job.' },
     { sel: '#f-miles', text: 'Fix the miles if they are wrong. Drove remembers them for next time.' },
     { sel: '#f-kind', text: 'Work or Personal.' },
-    { sel: '[data-act=missed]', text: 'Stopped somewhere on the way without opening Drove? Tap this to split the trip in two.' },
+    { sel: '[data-act=missed]', text: 'Stopped somewhere on the way without tapping the Drove icon? Tap this to split the trip in two.' },
     { sel: '[data-act=saveedit]', text: 'Tap Save when you are done.' }],
   missed: () => [
     { sel: '#f-stop', text: 'Type the place where you stopped and tap it in the list.', need: () => val('#f-stop'), miss: 'Type where you stopped, then tap Next.' },
@@ -872,7 +924,7 @@ const GUIDES = {
     { sel: '[data-act=dosend]', text: 'Tap Send. Your phone\'s share menu opens. Pick email, text or save.' }],
   settings: () => [
     { sel: '#st-lang', text: 'English or Español.' },
-    { sel: '#st-mode', text: 'Type your trips by hand, or open Drove at each stop.' },
+    { sel: '#st-mode', text: 'Type your trips by hand, or tap the Drove icon at each stop.' },
     { sel: '#st-name', text: 'Your name goes on your reports.' },
     { sel: '#st-rate', text: 'Leave it empty for the IRS rate, or type your company\'s rate.' },
     { sel: '#st-weekend-row', text: 'Never work weekends? Turn this on.' },
@@ -1048,12 +1100,15 @@ async function autoMiles() {
 function pickPlace(tgt, pid) { sheetState[tgt + 'Id'] = pid; const f = $('#f-' + tgt); if (f) f.value = pname(pid); const box = $('#ac-' + tgt); if (box) box.innerHTML = ''; autoMiles(); }
 
 const actions = {
-  begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.'); },
+  begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
   startback: () => { U.startStep = null; U.homeStep = false; render(); },
   install: async () => { if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else toast(tr('Tap the three dots at the top right, then Install app.')); },
   copyaddr: el => { const u = location.origin + location.pathname.replace(/Drove\.html$/, ''); try { navigator.clipboard.writeText(u).then(() => el.textContent = tr('Copied. Now open Safari and paste.')); } catch (e) { el.textContent = u; } },
   langback: () => { S.langChosen = false; save(); render(); },
   close: closeSheet,
+  how: el => howOpen(el.dataset.how, 'picture'),
+  howsteps: el => howOpen(el.dataset.how, 'steps'),
+  howclose: () => howClose(),
   tohome: () => { U.homeStep = true; H.q = ''; H.hits = null; render(); scrollTo(0, 0); },
   homeback: () => { U.homeStep = false; render(); scrollTo(0, 0); },
   homechange: () => { S.settings.homeId = null; save(); render(); },
@@ -1141,7 +1196,7 @@ const actions = {
     const name = val('#s-name'), rate = val('#s-rate').replace(',', '.');
     if (rate && !(parseFloat(rate) > 0)) return toast(tr('Type the rate like 0.70, or leave it empty.'));
     S.settings.name = name; S.settings.rate = rate; save();
-    const lang = (S.settings.reportLang || S.settings.lang) === 'es' ? 'es' : 'en';
+    const lang = S.settings.reportLang === 'es' ? 'es' : 'en';   // English unless Español was picked on this sheet
     const keep = S.settings.lang; S.settings.lang = lang; const rows = reportRows(sheetState.from, sheetState.to); S.settings.lang = keep;
     if (!rows.length) return toast(tr('No Work trips in these dates.'));
     const a = parseYmd(sheetState.from), b = parseYmd(sheetState.to);
@@ -1185,7 +1240,7 @@ document.addEventListener('click', async e => {
   }
   if (el.dataset.pick) return pickPlace(el.dataset.for, el.dataset.pick);
   if (el.hasAttribute('data-pick-group')) return pickPlace(el.dataset.for, el.parentElement.querySelector('select').value);
-  if (el.dataset.pickLang) { S.settings.lang = S.settings.reportLang = el.dataset.pickLang; S.langChosen = true; save(); render(); scrollTo(0, 0); return; }
+  if (el.dataset.pickLang) { S.settings.lang = el.dataset.pickLang; S.langChosen = true; save(); render(); scrollTo(0, 0); return; }
   if (el.dataset.choose) { endTour(); U.startStep = el.dataset.choose; render(); scrollTo(0, 0); return; }
   if (el.dataset.show) return showMe(el.dataset.show);
   if (el.dataset.edit) { endTour(); return editSheet(el.dataset.edit); }
@@ -1197,7 +1252,7 @@ document.addEventListener('click', async e => {
   if (el.dataset.mode) { press(); const was = auto(); S.settings.mode = el.dataset.mode; save(); if (!was && auto()) { closeSheet(); checkIn(false); } else render(); return; }
   if (el.dataset.rlang) { press(); S.settings.reportLang = el.dataset.rlang; save(); return; }
   if (el.dataset.lang) {
-    S.settings.lang = el.dataset.lang; S.settings.reportLang = el.dataset.lang; save();
+    S.settings.lang = el.dataset.lang; save();   // the report's language is its own choice, on the Send report sheet
     if (sheetState.mode === 'settings') { render(); settingsSheet(); } else render();
     return;
   }
@@ -1246,7 +1301,7 @@ document.addEventListener('focusout', e => {
   const id_ = e.target.id;
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') setTimeout(() => { const tgt = id_.slice(2), box = $('#ac-' + tgt); if (box && !(document.activeElement && document.activeElement.closest('#ac-' + tgt))) box.innerHTML = ''; autoMiles(); }, 200);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
 $('#sheet-wrap').addEventListener('click', e => {
   if (e.target.id !== 'sheet-wrap') return;
   // a form with typing in it stays open: only Close or Save closes it, so nothing typed is lost
@@ -1256,6 +1311,8 @@ $('#sheet-wrap').addEventListener('click', e => {
 addEventListener('resize', () => { if (tourState) { const st = tourState.steps[tourState.i]; placeCard($('#tour'), st.sel && $(st.sel)); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.onboarded) return;
+  // at the next stop with a moving picture, Help or Settings still open: put it away, so the trip is saved (what was typed in Settings is kept)
+  if (auto() && Date.now() - U.lastCheck > RECHECK_MS) { howClose(true); if (['help', 'settings'].includes(sheetState.mode)) { keepSettings(); closeSheet(); } }
   if (auto() && Date.now() - U.lastCheck > RECHECK_MS && $('#sheet-wrap').hidden) checkIn(false).then(catchUp); else catchUp();
 });
 

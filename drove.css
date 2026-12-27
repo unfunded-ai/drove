@@ -82,12 +82,13 @@ label.f{display:grid;gap:7px;font:500 15px/1.3 var(--font);color:var(--soft)}
 .switch input:checked::before{transform:translateX(20px)}
 .note-bad{color:var(--bad);font-size:15px}
 
-#sheet-wrap{position:fixed;inset:0;background:#0B0B0F59;display:flex;align-items:flex-end;justify-content:center;z-index:20}
+#sheet-wrap,#how-wrap{position:fixed;inset:0;background:#0B0B0F59;display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom));display:grid;gap:20px}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .sheet-head h2{font:700 24px/1.2 var(--font);letter-spacing:-.02em}
 .sheet-head .tint{padding:6px 0}
-@media(min-width:700px){#sheet-wrap{align-items:center}.sheet{border-radius:22px;max-height:86vh}}
+#how-wrap{z-index:22}
+@media(min-width:700px){#sheet-wrap,#how-wrap{align-items:center}.sheet{border-radius:22px;max-height:86vh}}
 
 #toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:white;border-radius:20px;padding:11px 18px;font-size:15px;z-index:30;max-width:90vw;text-align:center}
 
@@ -213,8 +214,8 @@ input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-web
 .list.week .row{align-items:flex-start}.list.week .row .seg{margin-top:2px}
 /* a sheet is open: the header stays sharp above the dim (no faded top), with only the logo; the sheet's own Guide me is the one */
 @media(max-width:700px){
- body:has(#sheet-wrap:not([hidden])) .top{z-index:25}
- body:has(#sheet-wrap:not([hidden])) .top .top-buttons{visibility:hidden}
+ body:has(:is(#sheet-wrap,#how-wrap):not([hidden])) .top{z-index:25}
+ body:has(:is(#sheet-wrap,#how-wrap):not([hidden])) .top .top-buttons{visibility:hidden}
  .sheet{max-height:calc(100vh - 72px);max-height:calc(100dvh - 72px)}
  /* (27 Dec) a sheet that reaches up to the header has square top corners, so no dark corners show under the header.
     A shorter sheet, with the dim showing above it, keeps its round corners. The second number of each corner is its height:
@@ -222,7 +223,7 @@ input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-web
  .sheet{border-top-left-radius:22px clamp(0px,calc((100vh - 73px - 100%)*22),22px);border-top-right-radius:22px clamp(0px,calc((100vh - 73px - 100%)*22),22px)}
  .sheet{border-top-left-radius:22px clamp(0px,calc((100dvh - 73px - 100%)*22),22px);border-top-right-radius:22px clamp(0px,calc((100dvh - 73px - 100%)*22),22px)}
 }
-@media(min-width:701px){body:has(#sheet-wrap:not([hidden])) .top .guide{visibility:hidden}}
+@media(min-width:701px){body:has(:is(#sheet-wrap,#how-wrap):not([hidden])) .top .guide{visibility:hidden}}
 .tint.center .soft{display:block;margin-top:4px;font-weight:400;color:var(--soft);font-size:15px}
 @media(max-width:700px){#tour.up{top:10px!important;bottom:auto!important}}
 .btn.go.off{opacity:.45}
@@ -235,3 +236,24 @@ input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-web
 /* Made by unfunded.ai */
 .credit{margin:0;padding:0 18px;text-align:left;font-size:14px;line-height:1.45;color:#6E6E73}
 .credit a{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;padding:12px 4px;margin:0 -4px}
+
+/* (27 Dec) How it works: a moving picture (drove-how.css moves it), the words that change under it, and a button to the written steps.
+   On a short phone the picture gets smaller, so the button stays above Next. */
+.how-card{display:grid;gap:18px}
+.how-play{display:block;width:100%;text-align:left}
+.how-play>span{display:block}
+.how-pic{background:var(--bg);border-radius:18px;overflow:hidden}
+.how-pic svg{display:block;width:100%;height:auto;max-height:max(210px,min(400px,calc(100vh - 510px)));max-height:max(210px,min(400px,calc(100dvh - 510px)))}
+html[lang=es] .how-sub{font-size:10px}
+@media(min-width:700px){.how-pic svg{max-height:max(210px,min(304px,calc(100vh - 560px)))}}
+.how-caps{position:relative;height:31px;margin-top:16px;font:700 26px/31px var(--font);letter-spacing:-.02em}
+.how-caps span{position:absolute;left:0;top:0;white-space:nowrap}
+.how-line{font-size:15px;line-height:1.45;color:var(--soft);margin-top:6px}
+.how-note{padding:0 18px}
+.tint.how-link{justify-self:start;display:block;padding:0;margin-top:10px;font-size:15px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.sheet>.tint.how-link{margin-top:-8px}
+.how-row .t b{white-space:normal}
+/* the sheet it was opened from waits out of sight, with everything typed in it */
+body:has(#how-wrap:not([hidden])) #sheet-wrap{visibility:hidden}
+/* on a phone it fills the screen up to the header, like a page of its own, so nothing from the screen under it peeks out */
+@media(max-width:700px){#how-sheet{min-height:calc(100vh - 72px);min-height:calc(100dvh - 72px);align-content:start}}
