@@ -439,6 +439,24 @@ function renderStart() {
 
 /* who made the app: quiet grey, near the top of Help and at the bottom of Settings only. Never on a first screen and never on anything the app makes. */
 const credit = () => `<p class="credit">${tr('Made by {site}', { site: `<a href="https://unfunded.ai/${es() ? 'es/' : ''}" target="_blank" rel="noopener">unfunded.ai</a>` })}</p>`;
+/* The credit link in the app on an iPhone or iPad Home Screen. There the phone shows an outside link in a sheet over the app.
+   This hands the link to Safari instead, so the app stays as it was. Everywhere else the link opens a new tab by itself.
+   iOS 17.4 and later know the address x-safari-https. If Safari did not come up, the next tap opens the link the old way. */
+let creditOldWay = false;
+document.addEventListener('click', e => {
+  const a = e.target.closest ? e.target.closest('.credit a') : null;
+  if (!a || creditOldWay || navigator.standalone !== true || typeof Promise.withResolvers !== 'function') return;
+  e.preventDefault();
+  let left = false;
+  const gone = () => { left = true; };
+  const signs = [[document, 'visibilitychange'], [window, 'pagehide'], [window, 'blur']];
+  signs.forEach(([on, what]) => on.addEventListener(what, gone));
+  setTimeout(() => {
+    signs.forEach(([on, what]) => on.removeEventListener(what, gone));
+    if (!left && !document.hidden) creditOldWay = true;
+  }, 1500);
+  location.href = 'x-safari-' + a.href;
+}, true);
 
 /* ---------- sheets ---------- */
 const sheetState = {};

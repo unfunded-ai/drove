@@ -216,6 +216,11 @@ input[type=date].field::-webkit-date-and-time-value,input[type=time].field::-web
  body:has(#sheet-wrap:not([hidden])) .top{z-index:25}
  body:has(#sheet-wrap:not([hidden])) .top .top-buttons{visibility:hidden}
  .sheet{max-height:calc(100vh - 72px);max-height:calc(100dvh - 72px)}
+ /* (27 Dec) a sheet that reaches up to the header has square top corners, so no dark corners show under the header.
+    A shorter sheet, with the dim showing above it, keeps its round corners. The second number of each corner is its height:
+    nothing while the sheet is as tall as it may be (the line above), the full 22px as soon as it is 2px shorter. No script. */
+ .sheet{border-top-left-radius:22px clamp(0px,calc((100vh - 73px - 100%)*22),22px);border-top-right-radius:22px clamp(0px,calc((100vh - 73px - 100%)*22),22px)}
+ .sheet{border-top-left-radius:22px clamp(0px,calc((100dvh - 73px - 100%)*22),22px);border-top-right-radius:22px clamp(0px,calc((100dvh - 73px - 100%)*22),22px)}
 }
 @media(min-width:701px){body:has(#sheet-wrap:not([hidden])) .top .guide{visibility:hidden}}
 .tint.center .soft{display:block;margin-top:4px;font-weight:400;color:var(--soft);font-size:15px}
