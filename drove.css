@@ -253,6 +253,11 @@ html[lang=es] .how-sub{font-size:10px}
 .tint.how-link{justify-self:start;display:block;padding:0;margin-top:10px;font-size:15px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .sheet>.tint.how-link{margin-top:-8px}
 .how-row .t b{white-space:normal}
+/* the question about a forgotten stop takes the place of the Add a trip form, which waits underneath with everything typed in it */
+#ask{display:grid;gap:20px}
+#ask .sheet-head{align-items:baseline}
+#sheet:has(#ask)>:not(#ask){display:none!important}
+#ask button:disabled{opacity:.45;cursor:default}
 /* the sheet it was opened from waits out of sight, with everything typed in it */
 body:has(#how-wrap:not([hidden])) #sheet-wrap{visibility:hidden}
 /* on a phone it fills the screen up to the header, like a page of its own, so nothing from the screen under it peeks out */

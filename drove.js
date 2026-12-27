@@ -178,7 +178,8 @@ async function findPlace(p) {
 async function catchUp() {
   let changed = false;
   for (const p of S.places) if (!p.addr && p.lat != null) { await fillAddress(p); changed = true; }
-  for (const t of S.trips) if (t.miles == null && t.auto) { const m = await milesBetween(t.fromId, t.toId); if (m != null) { t.miles = m; changed = true; } }
+  // miles still missing because the map did not answer: worked out the next time Drove is opened
+  for (const t of S.trips) if (t.miles == null) { await findPlace(place(t.fromId)); await findPlace(place(t.toId)); const m = await milesBetween(t.fromId, t.toId); if (m != null) { t.miles = m; changed = true; } }
   if (changed) { save(); render(); }
 }
 
@@ -589,11 +590,12 @@ function acHtml(groups, target) {
 }
 
 const workDefault = date => weekday(date) || !S.settings.weekendPersonal;
+const dayTrips = date => S.trips.filter(t => t.date === date).sort(byTime);
+// From: where the day's last trip ended (by hand, each trip starts where the last one stopped), else home
+function startOf(date) { const last = dayTrips(date).pop(); return last ? last.toId : (date === ymd(new Date()) && auto() && S.last?.placeId) || S.settings.homeId || null; }
 function addSheet() {
-  const today = ymd(new Date()), w = workDefault(today);
-  // From: where the day's last trip ended (by hand, each trip starts where the last one stopped), else home
-  const lastToday = S.trips.filter(t => t.date === today).sort(byTime).pop();
-  Object.assign(sheetState, { kindSet: false, timeSet: false, fromId: lastToday ? lastToday.toId : (auto() && S.last?.placeId) || S.settings.homeId || null, toId: null, kind: null });
+  const today = ymd(new Date()), w = workDefault(today), lastToday = dayTrips(today).pop();
+  Object.assign(sheetState, { kindSet: false, timeSet: false, fromId: startOf(today), toId: null, kind: null, autoMi: null, placed: false, ask: null });
   const showT = S.settings.showTime || !!lastToday;   // the day has trips: show when, so a forgotten trip can go in its place
   openSheet(`${head(tr('Add a trip'))}
     <div class="${showT ? 'pair' : ''}"><label class="f">${tr('Date')}<input class="field" type="date" id="f-date" value="${today}" max="${today}"></label>
@@ -623,6 +625,43 @@ function editSheet(tid) {
     <label class="f">${tr('Why, if you like')}<input class="field" id="f-why" value="${esc(t.why)}" placeholder="${tr('Like: Job at Oak Hill')}"></label>
     <p class="note-bad" id="f-err" hidden></p>
     <div><button class="btn go" data-act="saveedit">${tr('Save')}</button><button class="btn" data-act="missed">${tr('I stopped somewhere on the way')}</button><button class="btn" data-act="deltrip">${tr('Delete this trip')}</button></div>`, 'edit');
+}
+/* ---------- a stop that was forgotten ----------
+   Someone who taps at each stop and forgot one adds it later with Add a trip. Only they know when they were there, so Drove asks,
+   with the day's own stops as the answers, and splits the trip that skipped it. Asked only when the day leaves room for doubt:
+   From is still as Drove filled it in (the day's last stop), or it is a place Drove already wrote down another trip from. */
+function stopChoices(date, fromId, toId) {
+  const day = dayTrips(date), last = day[day.length - 1], f = $('#f-from');
+  if (!last || ($('#f-back') && $('#f-back').checked)) return null;
+  const fits = t => t.fromId !== toId && t.toId !== toId;
+  if (fromId !== last.toId) {
+    if (sheetState.timeSet) return null;   // they said what time it was, and that puts it in its place
+    const c = day.filter(t => t.fromId === fromId && fits(t));
+    return c.length ? { c, after: null } : null;
+  }
+  if (!auto() || !day.some(t => t.auto) || toId === S.settings.homeId || f.value !== f.defaultValue) return null;
+  const c = day.filter(fits);
+  return c.length ? { c, after: last.toId } : null;
+}
+function askWhen(toId, { c, after }) {
+  sheetState.ask = { ids: c.map(t => t.id), toId };
+  const row = (act, i, text) => `<button class="row how-row" data-act="${act}" data-i="${i}"><span class="t"><b>${text}</b></span><span class="chev"></span></button>`;
+  const q = document.createElement('div'); q.id = 'ask';
+  q.innerHTML = `${head(tr('When did you stop at {place}?', { place: esc(pname(toId)) }), `<button class="tint" data-act="askback">${tr('Back')}</button>`)}
+    <p class="small" id="ask-note">${tr('Tap one. Drove fixes the miles.')}</p>
+    <div class="list">${c.map((t, i) => row('between', i, tr('Between {from} and {to}', { from: esc(pname(t.fromId)), to: esc(pname(t.toId)) }))).join('')}${row('notbetween', '', after ? tr('After {place}', { place: esc(pname(after)) }) : tr('It was a trip of its own'))}</div>`;
+  askBack(); $('#sheet').appendChild(q); $('#sheet').scrollTop = 0;
+}
+function askBack() { const q = $('#ask'); if (q) q.remove(); return !!q; }
+// One trip becomes two, with the stop in between. Both miles are worked out first, then the trip is changed.
+async function splitTrip(t, bId, more = {}) {
+  await findPlace(place(bId));
+  const a = await milesBetween(t.fromId, bId), b = await milesBetween(bId, t.toId);
+  const prev = dayTrips(t.date).filter(x => x.id !== t.id && toMin(x.time) < toMin(t.time)).pop();
+  const start = prev ? toMin(prev.time) : toMin(t.time) - 60, at = more.time && toMin(more.time) > start && toMin(more.time) < toMin(t.time) ? more.time : fromMin((start + toMin(t.time)) / 2);
+  S.trips.push({ id: id(), date: t.date, time: at, fromId: t.fromId, toId: bId, miles: a, kind: more.kind || t.kind, why: more.why || '', auto: false });
+  t.fromId = bId; t.miles = b;
+  return a != null && b != null;
 }
 function missedSheet(tid) {
   const t = S.trips.find(x => x.id === tid); if (!t) return;
@@ -709,7 +748,7 @@ const TOPICS = [
   { g: 'Start here', t: 'How Drove works', k: 'start begin how works open log automatic empezar como funciona', s: [
     'At each stop: every time you park, tap the Drove icon on your Home Screen. Drove writes the trip down.',
     'Tap it when you get back home too. Home counts as a stop.',
-    'Forgot a stop? Tap Add a trip and type where you went. If Drove skipped a stop on the way, tap that trip, then I stopped somewhere on the way.',
+    'Forgot a stop? Tap Add a trip and type where you went. Drove asks when you were there and fixes the miles.',
     'You never have to close Drove. If it is already showing when you unlock your phone, you don\'t have to tap anything.',
     'Each day starts from home by itself. Nothing to tap in the morning.',
     'By hand: after a job, or at the end of the day, tap Add a trip and type where you went. Drove finds the miles.',
@@ -1095,9 +1134,11 @@ async function autoMiles() {
   if (!a || !b || m.value) return;
   m.placeholder = tr('Working it out…');
   const n = await milesBetween(a, b);
-  m.placeholder = tr('Drove works it out'); if (n != null && !m.value) m.value = n;
+  m.placeholder = tr('Drove works it out'); if (n != null && !m.value && sheetState.fromId === a && sheetState.toId === b) { m.value = n; sheetState.autoMi = String(n); }
 }
-function pickPlace(tgt, pid) { sheetState[tgt + 'Id'] = pid; const f = $('#f-' + tgt); if (f) f.value = pname(pid); const box = $('#ac-' + tgt); if (box) box.innerHTML = ''; autoMiles(); }
+// miles Drove filled in belong to the two places they were worked out for: another From or To means working them out again. Typed miles stay.
+function dropMiles() { const m = $('#f-miles'); if (m && sheetState.autoMi != null && m.value === sheetState.autoMi) m.value = ''; sheetState.autoMi = null; sheetState.placed = false; }
+function pickPlace(tgt, pid) { if (tgt !== 'stop') dropMiles(); sheetState[tgt + 'Id'] = pid; const f = $('#f-' + tgt); if (f) f.value = pname(pid); const box = $('#ac-' + tgt); if (box) box.innerHTML = ''; autoMiles(); }
 
 const actions = {
   begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
@@ -1139,6 +1180,8 @@ const actions = {
     if (Number.isNaN(mi)) return setErr(tr('Miles must be a number above 0 and under 2,000, like 14 or 14.5.'));
     const fromId = resolvePlace(from, sheetState.fromId), toId = resolvePlace(to, sheetState.toId);
     if (fromId === toId) return setErr(tr('From and To are the same place.'));
+    const doubt = sheetState.placed ? null : stopChoices(date, fromId, toId);
+    if (doubt) { setErr(''); return askWhen(toId, doubt); }
     let m = mi;
     if (m == null) { el.disabled = true; el.textContent = tr('Working out the miles…'); await findPlace(place(fromId)); await findPlace(place(toId)); m = await milesBetween(fromId, toId); el.disabled = false; el.textContent = tr('Save'); }
     if (m == null) return setErr(tr(navigator.onLine === false ? 'No internet right now, so Drove can\'t work out the miles. Type the miles yourself, or save the trip when you are back online.' : (mapSilent ? 'The free map did not answer just now. Type the miles yourself, or tap Check the miles on a map.' : 'Drove couldn\'t find one of these places on the map. Type the miles, or tap Check the miles on a map.')));
@@ -1154,6 +1197,17 @@ const actions = {
     let fixed = '';
     if (!back && next && next.fromId === fromId && next.toId !== toId) { const nm = await milesBetween(toId, next.toId); if (nm != null) { next.fromId = toId; next.miles = nm; fixed = pname(toId); } }
     clearUndo(); jumpTo(date); save(); closeSheet(); render(); toast(fixed ? tr('Saved. The next trip now starts at {place}.', { place: fixed }) : tr(back ? 'Saved, there and back' : 'Trip saved'));
+  },
+  askback: () => { askBack(); },
+  notbetween: () => { askBack(); sheetState.placed = true; return actions.saveadd($('[data-act=saveadd]')); },
+  async between(el) {
+    const { ids, toId } = sheetState.ask || {}, t = S.trips.find(x => x.id === (ids || [])[+el.dataset.i]); if (!t) return askBack();
+    $$('#ask button').forEach(b => { b.disabled = true; }); $('#ask-note').textContent = tr('Working out the miles…');
+    const mi = parseMiles(val('#f-miles')), fromId = resolvePlace($('#f-from').value, sheetState.fromId);
+    if (mi > 0) S.pairs[pairKey(fromId, toId)] = mi;   // miles they typed count for that drive
+    const all = await splitTrip(t, toId, { why: val('#f-why'), kind: sheetState.kindSet ? sheetState.kind : null, time: sheetState.timeSet ? val('#f-time') : null });
+    clearUndo(); jumpTo(t.date); save(); closeSheet(); render();
+    toast(tr(all ? 'Saved. Drove fixed the miles.' : 'Split in two. Tap a trip to type its miles.'));
   },
   saveedit() {
     const t = S.trips.find(x => x.id === sheetState.tripId); if (!t) return closeSheet();
@@ -1183,13 +1237,9 @@ const actions = {
     const bId = resolvePlace(txt, sheetState.stopId);
     if (bId === t.fromId || bId === t.toId) return setErr(tr('That is where this trip starts or ends. Pick the place in between.'));
     el.disabled = true; el.textContent = tr('Working out the miles…');
-    await findPlace(place(bId));
-    const prev = S.trips.filter(x => x.date === t.date && x.id !== t.id && toMin(x.time) < toMin(t.time)).sort(byTime).pop();
-    const start = prev ? toMin(prev.time) : toMin(t.time) - 60;
-    const first = { id: id(), date: t.date, time: fromMin((start + toMin(t.time)) / 2), fromId: t.fromId, toId: bId, miles: await milesBetween(t.fromId, bId), kind: t.kind, why: '', auto: false };
-    t.fromId = bId; t.miles = await milesBetween(bId, t.toId);
-    S.trips.push(first); clearUndo(); save(); closeSheet(); render();
-    toast(tr(first.miles == null || t.miles == null ? 'Split in two. Tap a trip to type its miles.' : 'Split in two trips'));
+    const all = await splitTrip(t, bId);
+    clearUndo(); save(); closeSheet(); render();
+    toast(tr(all ? 'Split in two trips' : 'Split in two. Tap a trip to type its miles.'));
   },
   deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); clearUndo(); save(); closeSheet(); render(); } },
   async dosend() {
@@ -1273,7 +1323,12 @@ document.addEventListener('change', async e => {
     } catch (err) { toast(tr('That file is not a Drove backup.')); }
     e.target.value = '';
   }
-  if (e.target.id === 'f-date' && sheetState.mode === 'add') suggestTime();
+  if (e.target.id === 'f-date' && sheetState.mode === 'add') {
+    // another day: From follows that day, as long as it is still what Drove filled in
+    const f = $('#f-from'), from = startOf(e.target.value || ymd(new Date()));
+    if (f.value === f.defaultValue && from && from !== sheetState.fromId) { dropMiles(); sheetState.fromId = from; f.value = f.defaultValue = pname(from); autoMiles(); }
+    sheetState.placed = false; suggestTime();
+  }
   if (e.target.id === 'f-date' && sheetState.mode === 'add' && !sheetState.kindSet) {
     const w = workDefault(e.target.value);
     $$('#sheet [data-sk]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.sk === 'work') === w));
@@ -1289,6 +1344,7 @@ document.addEventListener('input', e => {
   const id_ = e.target.id;
   if (id_ === 'f-time') sheetState.timeSet = true;
   if (e.target.closest && e.target.closest('#sheet') && $('#f-err') && !$('#f-err').hidden) setErr('');
+  if (id_ === 'f-from' || id_ === 'f-to') dropMiles();
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') { const tgt = id_.slice(2); sheetState[tgt + 'Id'] = null; $('#ac-' + tgt).innerHTML = acHtml(suggest(e.target.value), tgt); }
   if (id_ === 'help-q') $('#help-list').innerHTML = helpList(e.target.value);
   if (id_ === 's-rate') sendSum();
@@ -1301,7 +1357,7 @@ document.addEventListener('focusout', e => {
   const id_ = e.target.id;
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') setTimeout(() => { const tgt = id_.slice(2), box = $('#ac-' + tgt); if (box && !(document.activeElement && document.activeElement.closest('#ac-' + tgt))) box.innerHTML = ''; autoMiles(); }, 200);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
 $('#sheet-wrap').addEventListener('click', e => {
   if (e.target.id !== 'sheet-wrap') return;
   // a form with typing in it stays open: only Close or Save closes it, so nothing typed is lost
