@@ -11,6 +11,7 @@ const ROUGH = 150;           // metres: a location rougher than this is not used
 const STILL = 400;           // metres: moving less than this from the last stop (same job site) is not a trip
 const MIN_MILES = 0.3;       // shorter automatic trips are not logged
 const RECHECK_MS = 90 * 1000;
+const NIGHT_MS = 10 * 60 * 60 * 1000;
 const DAY_MS = 86400000;
 const GEO_URL = 'https://nominatim.openstreetmap.org/';
 const ROUTE_URL = 'https://router.project-osrm.org/route/v1/driving/';
@@ -229,7 +230,10 @@ async function checkIn(firstTime) {
   let p = nearest(here, Math.max(NEAR, Math.min(here.acc, ROUGH)));
   const last = S.last;
   const done = (kind, text, vars) => { save(); U.busy = false; status(kind, text, { vars }); };
-  if (p && last && last.placeId === p.id) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
+  // The same place as last time, but on another day: they slept at home and drove here again, so the day starts from home (below). Only after ten hours
+  // and with nothing written down today: somebody who works through the night, or looks once more after midnight, has not driven.
+  const backAgain = p && last && p.id !== S.settings.homeId && place(S.settings.homeId) && ymd(new Date(last.t)) < today && now - new Date(last.t) >= NIGHT_MS && !dayTrips(today).length;
+  if (p && last && last.placeId === p.id && !backAgain) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
   let created = false;
   if (!p) { p = newPlace(here); created = true; save(); }
   if (!p.addr) { status('wait', 'Finding the address…'); await fillAddress(p); }
