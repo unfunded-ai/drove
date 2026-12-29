@@ -19,7 +19,8 @@ Nothing of yours is kept on a server, and there is no account and no company das
 <img src="docs/phone.webp" alt="Drove on a phone: a trip that was just logged, and the week below it" width="230" align="right">
 
 - **Opening it is the log.** It looks where you are only at that moment. It never runs in the background and never follows you.
-- **Work or personal.** Every trip starts as Work. One tap to change.
+- **Work or personal.** Trips start as Work. One tap to change.
+- **Knows where you work.** Type the address of your place of work, or leave it empty. The drive straight between home and work stays out of the report. Every other drive goes in, also when you drive home from another place.
 - **Knows your places.** Home, the yard, the buildings you go to every week, and the miles between them.
 - **Fixes itself.** Add a trip you forgot, or a stop you missed, and the trips around it are put right.
 - **The report.** One week, two weeks, a month, or any dates. Every Work trip, the miles and the money, at the IRS rate for that date or the rate your company pays.

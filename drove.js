@@ -45,7 +45,7 @@ function demoState() {
 
 /* ---------- storage ---------- */
 const fresh = () => ({ v: 1, onboarded: false,
-  settings: { name: '', rate: '', homeId: null, weekendPersonal: false, showTime: false, mode: 'auto', lang: (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en', reportLang: null },
+  settings: { name: '', rate: '', homeId: null, workId: null, weekendPersonal: false, showTime: false, mode: 'auto', lang: (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en', reportLang: null },
   places: [], trips: [], last: null, pairs: {}, lastBackup: null, nudgeAfter: null });
 let S;
 try { S = Object.assign(fresh(), DEMO ? demoState() : JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { S = fresh(); }
@@ -97,7 +97,12 @@ function metres(a, b) {
 const place = pid => S.places.find(p => p.id === pid);
 const pname = pid => { const p = place(pid); if (!p) return tr('Unknown place'); if (pid === S.settings.homeId && !p.name) return tr('Home'); return p.name || p.addr || tr('Unnamed place'); };
 const weekday = date => { const d = parseYmd(date).getDay(); return d > 0 && d < 6; };
-const isWork = t => t.kind ? t.kind === 'work' : (S.settings.weekendPersonal ? weekday(t.date) : true);
+// The everyday drive: straight between home and the place of work, either way. It starts as Personal, so it stays out of the report. Every other
+// drive starts as Work, also the one home from anywhere else. Parking on the same site as the address (STILL) is the same place. Work or Personal chosen by hand always wins.
+const samePlace = (a, b) => { if (!a || !b) return false; if (a === b) return true; const p = place(a), q = place(b); return !!p && !!q && p.lat != null && q.lat != null && metres(p, q) < STILL; };
+const everyday = (from, to, home = S.settings.homeId, work = S.settings.workId) => !!home && !!work && !samePlace(from, to) && ((samePlace(from, home) && samePlace(to, work)) || (samePlace(from, work) && samePlace(to, home)));
+const workBy = (date, from, to) => !everyday(from, to) && (weekday(date) || !S.settings.weekendPersonal);
+const isWork = t => t.kind ? t.kind === 'work' : workBy(t.date, t.fromId, t.toId);
 // IRS rate in tenths of a cent per mile, by trip date, newest first (the same table as Paid). A new rate goes in as soon as the IRS
 // announces it: trips use it from its first day on, and Settings names it right away.
 const IRS = [['2027-01-01', 765], ['2026-07-01', 760], ['2026-01-01', 725], ['2025-01-01', 700], ['2024-01-01', 670], ['', 655]];
@@ -219,7 +224,7 @@ async function checkIn(firstTime) {
     return status('off', e && e.code === 1 ? 'Location is off for Drove, so nothing was logged. Tap the question mark, then Allow Drove to see where you are. Or tap Add a trip.'
       : 'Drove could not find where you are right now, so nothing was logged. Try again outside, or write the trip in.');
   }
-  if (here.acc > ROUGH) { U.busy = false; U.lastCheck = 0; return status('off', 'Drove can\'t get a clear location here, so nothing was logged. Step outside and tap the Drove icon again, or tap Add a trip.'); }
+  if (here.acc > ROUGH) { U.busy = false; U.lastCheck = 0; return status('off', 'Drove can\'t get a clear location here, so nothing was logged. Step outside and open Drove again, or tap Add a trip.'); }
   const now = new Date(), today = ymd(now);
   let p = nearest(here, Math.max(NEAR, Math.min(here.acc, ROUGH)));
   const last = S.last;
@@ -254,9 +259,9 @@ function undoLast() {
   const st = U.status; if (!st || !st.undo) return;
   S.trips = S.trips.filter(t => t.id !== st.undo.tripId);
   S.last = st.undo.last;
-  if (st.undo.placeId && !S.trips.some(t => t.fromId === st.undo.placeId || t.toId === st.undo.placeId) && S.settings.homeId !== st.undo.placeId)
+  if (st.undo.placeId && !S.trips.some(t => t.fromId === st.undo.placeId || t.toId === st.undo.placeId) && S.settings.homeId !== st.undo.placeId && S.settings.workId !== st.undo.placeId)
     S.places = S.places.filter(p => p.id !== st.undo.placeId);
-  U.lastCheck = 0; save(); status('undone', 'Taken out. Want it back? Go to your Home Screen and tap the Drove icon. Or just drive on.');
+  U.lastCheck = 0; save(); status('undone', 'Taken out. Want it back? Close Drove and open it again. Or just drive on.');
 }
 
 /* ---------- weeks ---------- */
@@ -380,7 +385,7 @@ function render() {
     <h1 class="big">${title}</h1>
     <p class="sub">${rangeText(a, b)} · ${tr('Work')} ${miles(wm)} · ${money(wv)}</p>
     <div class="week-nav"><button class="chip" data-act="prev">${tr('Previous week')}</button><button class="chip" data-act="next" ${U.weekOffset >= 0 ? 'disabled' : ''}>${tr('Next week')}</button></div>
-    ${wk.length ? `<p class="sect">${tr(S.settings.weekendPersonal ? 'Weekday trips count as Work' : 'All trips count as Work unless you say so')}</p>
+    ${wk.length ? `<p class="sect">${tr(S.settings.homeId && S.settings.workId ? 'Home to work and back counts as Personal' : S.settings.weekendPersonal ? 'Weekday trips count as Work' : 'All trips count as Work unless you say so')}</p>
     <div class="list week">${wk.map(t => { const d = parseYmd(t.date), w = isWork(t);
       return `<div class="row"><button class="t" data-edit="${esc(t.id)}"><b>${esc(pname(t.toId))}</b><small>${D[d.getDay()]} · ${miles(t.miles)} · ${tr('from {place}', { place: esc(pname(t.fromId)) })}</small></button>
       <div class="seg" role="group" aria-label="${tr('Work or personal')}"><button data-kind="work" data-trip="${esc(t.id)}" aria-pressed="${w}">${tr('Work')}</button><button data-kind="personal" data-trip="${esc(t.id)}" aria-pressed="${!w}">${tr('Personal')}</button></div></div>`; }).join('')}</div>`
@@ -395,12 +400,12 @@ function statusCard() {
     return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p></div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
   }
   if (st.kind === 'wait') return `<div class="logged wait"><span class="ck"></span><div><b>${tr(st.text)}</b></div><span></span></div>`;
-  if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('At every stop, tap the Drove icon.')}</p>${howLink('stops')}</div><span></span></div>`;
+  if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('Every time you park, open Drove.')}</p>${howLink('stops')}</div><span></span></div>`;
   if (st.kind === 'same') {
     const head = /still/.test(st.text) ? "You're still at {place}." : "You're at {place}.";
     if (/Too short/.test(st.text)) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('That drive was too short to count, so nothing was logged.')}</p></div>`;
-    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. At your next stop, tap the Drove icon. Home counts too.')}</p>${howLink('stops')}</div>`;
-    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Just drive. The trip starts here. At your next stop, tap the Drove icon.')}</p>${howLink('stops')}</div>`;
+    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. Next time you park, open Drove. Also when you get home.')}</p>${howLink('stops')}</div>`;
+    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Just drive. The trip starts here. When you park, open Drove.')}</p>${howLink('stops')}</div>`;
   }
   return `<div class="card small">${esc(tr(st.text, st.vars))}${st.how ? howLink(st.how) : ''}</div>`;
 }
@@ -465,10 +470,22 @@ function renderStart() {
       <h1 class="big">${tr('Your mileage book.')}<br>${tr('Almost no work.')}</h1>
       <p class="lead">${tr('How do you want to keep your miles?')}</p>
       <div class="list choices" id="choices">
-        <button class="choice" data-choose="auto"><div class="pic">${PIC.open}</div><div><b>${tr('At each stop')}</b><span class="rec">${tr('(Recommended)')}</span><p>${tr('At every stop, tap the Drove icon. Drove saves the trip. Forgot one? You can add it later.')}</p></div><span class="chev"></span></button>
+        <button class="choice" data-choose="auto"><div class="pic">${PIC.open}</div><div><b>${tr('At each stop')}</b><span class="rec">${tr('(Recommended)')}</span><p>${tr('Every time you park, open Drove. It saves the trip by itself. Forgot one? You can add it later.')}</p></div><span class="chev"></span></button>
         <button class="choice" data-choose="manual"><div class="pic">${PIC.write}</div><div><b>${tr('I\'ll write them in myself')}</b><p>${tr('Type each trip when it suits you. Drove finds the miles.')}</p></div><span class="chev"></span></button>
       </div>
       <p class="small" style="padding:0 6px">${tr('You can change this later in Settings.')}</p>
+    </section>`;
+    return;
+  }
+  if (U.homeStep && U.workStep) {
+    const has = !!S.settings.workId;
+    app.innerHTML = `<section class="col">
+      <button class="tint back" data-act="workback">${tr('Back')}</button>
+      <h1 class="big">${tr('Where do you work?')}</h1>
+      <p class="lead">${tr('The drive between home and work stays out of your report. All other drives go in.')}</p>
+      ${has ? `<div class="card" id="h-set"><p class="small">${tr('Place of work')}</p><b>${esc(workText())}</b><button class="tint quiet" data-act="workchange" style="display:block;padding:0;margin-top:10px">${tr('Change')}</button></div>` : homeBox()}
+      <p class="small" style="padding:0 6px">${tr('No fixed place of work? Tap Start. You can add one any time in Settings.')}</p>
+      <div class="dock"><div><button class="btn start" data-act="begin">${tr('Start')}</button></div></div>
     </section>`;
     return;
   }
@@ -480,7 +497,7 @@ function renderStart() {
       <p class="lead">${tr('Each day\'s first trip starts from home, so you never log leaving the house. Type your address once. You can change it any time in Settings.')}</p>
       ${has ? `<div class="card" id="h-set"><p class="small">${tr('Home')}</p><b>${esc(homeText())}</b><button class="tint quiet" data-act="homechange" style="display:block;padding:0;margin-top:10px">${tr('Change')}</button></div>` : homeBox()}
       <p class="small" style="padding:0 6px">${tr('Drove looks the address up on OpenStreetMap, a free map, and keeps it on this phone.')}</p>
-      <div class="dock"><div>${has ? '' : `<p class="small" style="text-align:center;margin-bottom:10px">${tr(H.hits && H.hits.length ? 'Tap your address in the list above.' : 'Type your address and tap Find this address.')}</p>`}<button class="btn start" data-act="begin" ${has ? '' : 'disabled'}>${tr('Start')}</button></div></div>
+      <div class="dock"><div>${has ? '' : `<p class="small" style="text-align:center;margin-bottom:10px">${tr(H.hits && H.hits.length ? 'Tap your address in the list above.' : 'Type your address and tap Find this address.')}</p>`}<button class="btn start" data-act="towork" ${has ? '' : 'disabled'}>${tr('Next')}</button></div></div>
     </section>`;
     return;
   }
@@ -536,20 +553,26 @@ const seg = (attr, on, a, b) => `<div class="seg wide" role="group"><button ${at
 
 /* ---------- home: an address you type, and change any time. It never comes from the phone's location.
    Found on OpenStreetMap with a Find button (its rules don't allow searching on every key). */
-const H = { q: '', hits: null, busy: false };
-function homeText() { const h = S.settings.homeId && place(S.settings.homeId); return h ? (h.addr ? h.addr + (h.city ? ', ' + h.city : '') : pname(h.id)) : ''; }
+const H = { q: '', hits: null, busy: false, what: 'home', list: false };   // what: 'home' or 'work', the address being typed
+const addrText = pid => { const h = pid && place(pid); return h ? (h.addr ? h.addr + (h.city ? ', ' + h.city : '') : pname(h.id)) : ''; };
+const homeText = () => addrText(S.settings.homeId);
+const workText = () => { const w = S.settings.workId && place(S.settings.workId); return w && w.name && w.addr ? w.name + ' · ' + w.addr : addrText(S.settings.workId); };
+const WORK_RULE = 'The drive straight between home and work stays out of your report. Every other drive goes in, also when you drive home from another place.';
 function homeBox() {
+  const work = H.what === 'work', typedOk = !work || U.startStep === 'manual' || (S.onboarded && !auto());   // At each stop has to find the place of work on the map, or it could never tell that you are there
   const rows = H.hits === null ? '' : H.hits.length
     ? `<p class="small strong">${tr('Tap your address')}</p><div class="list">${H.hits.map((h, i) => `<button class="row" data-homepick="${i}"><span class="t"><b>${esc(h.addr)}</b><small>${esc([h.city, h.state].filter(Boolean).join(', '))}</small></span></button>`).join('')}</div>
-      <button class="tint quiet" data-homepick="typed" style="justify-self:start;padding:0">${tr('Not in the list? Use it as I typed it')}</button>`
+      ${typedOk ? `<button class="tint quiet" data-homepick="typed" style="justify-self:start;padding:0">${tr('Not in the list? Use it as I typed it')}</button>` : ''}`
+    : !typedOk ? `<p class="note-bad">${tr(H.silent ? 'The free map did not answer just now. Try again in a minute.' : 'Drove could not find that address. Add the city, or check the spelling.')}</p>
+      <p class="small">${tr('Or open Drove when you are at work. Then come back here in Settings and pick it from your places.')}</p>`
     : `<p class="note-bad">${tr(H.silent ? 'The free map did not answer just now. Try again in a minute, or use the address as you typed it.' : 'Drove could not find that address. Add the city, or check the spelling.')}</p>
       <button class="tint quiet" data-homepick="typed" style="justify-self:start;padding:0">${tr('Use it as I typed it')}</button>`;
-  return `<div class="group" id="h-box"><label class="f">${tr('Your home address')}<input class="field" id="h-q" autocomplete="street-address" enterkeyhint="search" placeholder="${tr('Like: 1234 Main St, Van Nuys')}" value="${esc(H.q)}"></label>
+  return `<div class="group" id="h-box"><label class="f">${tr(!work ? 'Your home address' : H.list ? 'Not in the list? Type the address.' : 'The address where you work')}<input class="field" id="h-q" autocomplete="${work ? 'off' : 'street-address'}" enterkeyhint="search" placeholder="${tr('Like: 1234 Main St, Van Nuys')}" value="${esc(H.q)}"></label>
     <button class="btn" data-act="homefind" ${H.busy ? 'disabled' : ''}>${tr(H.busy ? 'Looking…' : 'Find this address')}</button>
     <p class="note-bad" id="f-err" hidden></p><div id="h-res" class="group">${rows}</div></div>`;
 }
 async function homeFind() {
-  H.q = val('#h-q'); if (!H.q) return setErr(tr('Type your home address first.'));
+  H.q = val('#h-q'); if (!H.q) return setErr(tr(H.what === 'work' ? 'Type the address first.' : 'Type your home address first.'));
   H.busy = true; redrawHome();
   const ref = (S.last && place(S.last.placeId)) || null;
   const box = ref && ref.lat != null ? `&viewbox=${(ref.lon - .8).toFixed(3)},${(ref.lat + .6).toFixed(3)},${(ref.lon + .8).toFixed(3)},${(ref.lat - .6).toFixed(3)}` : '';
@@ -563,17 +586,44 @@ async function homeFind() {
   H.busy = false; redrawHome();
 }
 function redrawHome() { const b = $('#h-box'); if (b) { b.outerHTML = homeBox(); } }
-function setHome(hit) {
+// A new address, after moving or changing jobs, is for the drives from now on: the ones already in the book keep counting the way they did.
+function keepOldDrives(home, work) {
+  const { homeId, workId } = S.settings; if (!homeId || !workId) return;
+  for (const t of S.trips) if (!t.kind && (everyday(t.fromId, t.toId) || everyday(t.fromId, t.toId, home, work))) t.kind = isWork(t) ? 'work' : 'personal';
+}
+function addressPlace(hit) {
   let p = hit.lat != null ? nearest({ lat: hit.lat, lon: hit.lon }, 40) : null;
   if (!p) { p = { id: id(), lat: hit.lat ?? null, lon: hit.lon ?? null, name: '', addr: hit.addr, street: hit.street || '', number: hit.number || '', city: hit.city || '' }; S.places.push(p); }
-  S.settings.homeId = p.id; H.q = ''; H.hits = null; save();
+  return p;
+}
+function setHome(hit) { const p = addressPlace(hit); if (S.settings.homeId !== p.id) keepOldDrives(p.id, S.settings.workId); S.settings.homeId = p.id; H.q = ''; H.hits = null; save(); }
+function setWork(pid) {
+  if (samePlace(pid, S.settings.homeId)) { setErr(tr('That is your home address.')); return false; }
+  if (S.settings.workId !== pid) keepOldDrives(S.settings.homeId, pid);
+  S.settings.workId = pid; H.q = ''; H.hits = null; save(); return true;
 }
 function homeSheet() {
-  H.q = ''; H.hits = null;
+  H.q = ''; H.hits = null; H.what = 'home';
   openSheet(`${head(tr('Home'))}
     <p class="small">${tr('Each day\'s first trip starts from home. Drove looks the address up on OpenStreetMap, a free map, and keeps it on this phone.')}</p>
     ${S.settings.homeId ? `<div class="card"><p class="small">${tr('Home now')}</p><b>${esc(homeText())}</b></div>` : ''}
     ${homeBox()}`, 'home');
+}
+// places Drove already knows, the most visited first: one tap instead of typing, and it is exactly where they park
+function workPlaces() {
+  const n = {}; for (const t of S.trips) { n[t.fromId] = (n[t.fromId] || 0) + 1; n[t.toId] = (n[t.toId] || 0) + 1; }
+  return S.places.filter(p => n[p.id] && p.id !== S.settings.workId && !samePlace(p.id, S.settings.homeId) && (p.lat != null || !auto())).sort((a, b) => n[b.id] - n[a.id]).slice(0, 5);
+}
+function workSheet() {
+  H.q = ''; H.hits = null; H.what = 'work';
+  const known = workPlaces(); H.list = known.length > 0;
+  const has = S.settings.workId && place(S.settings.workId);
+  openSheet(`${head(tr('Place of work'), `<button class="tint" data-act="close">${tr('Close')}</button>`)}
+    <p class="small">${tr(WORK_RULE)}</p>
+    ${has ? `<div class="card" id="w-now"><p class="small">${tr('Place of work now')}</p><b>${esc(workText())}</b><button class="tint quiet" data-act="workoff" style="display:block;padding:0;margin-top:10px">${tr('I have no fixed place of work')}</button></div>` : ''}
+    ${known.length ? `<div class="group" id="w-known"><span class="small strong">${tr('Tap where you work')}</span><div class="list">${known.map(p => `<button class="row" data-workpick="${esc(p.id)}"><span class="t"><b>${esc(pname(p.id))}</b><small>${esc([p.name ? p.addr : '', p.city].filter(Boolean).join(', '))}</small></span></button>`).join('')}</div></div>
+` : ''}
+    ${homeBox()}`, 'work');
 }
 
 function placeGroups() {
@@ -600,12 +650,17 @@ function acHtml(groups, target) {
   }).join('')}</div>`;
 }
 
-const workDefault = date => weekday(date) || !S.settings.weekendPersonal;
+// Work or Personal on Add a trip follows the date, From and To, until the person picks one
+function showKind() {
+  if (sheetState.mode !== 'add' || sheetState.kindSet || !$('#f-to')) return;
+  const w = workBy($('#f-date').value || ymd(new Date()), knownId(val('#f-from')) || sheetState.fromId, knownId(val('#f-to')) || sheetState.toId);
+  $$('#sheet [data-sk]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.sk === 'work') === w));
+}
 const dayTrips = date => S.trips.filter(t => t.date === date).sort(byTime);
 // From: where the day's last trip ended (by hand, each trip starts where the last one stopped), else home
 function startOf(date) { const last = dayTrips(date).pop(); return last ? last.toId : (date === ymd(new Date()) && auto() && S.last?.placeId) || S.settings.homeId || null; }
 function addSheet() {
-  const today = ymd(new Date()), w = workDefault(today), lastToday = dayTrips(today).pop();
+  const today = ymd(new Date()), w = workBy(today), lastToday = dayTrips(today).pop();
   Object.assign(sheetState, { kindSet: false, timeSet: false, fromId: startOf(today), toId: null, kind: null, autoMi: null, placed: false, ask: null });
   const showT = S.settings.showTime || !!lastToday;   // the day has trips: show when, so a forgotten trip can go in its place
   openSheet(`${head(tr('Add a trip'))}
@@ -735,7 +790,7 @@ function whyNote() {
   return { show: !DEMO && r !== a, text: tr(r === 'en' ? 'What you typed under Why is translated into English for this report. Only those words go to unfunded.ai for that. Nothing is kept.' : 'What you typed under Why is translated into Spanish for this report. Only those words go to unfunded.ai for that. Nothing is kept.') };
 }
 function settingsSheet() {
-  const home = S.settings.homeId && place(S.settings.homeId);
+  const home = S.settings.homeId && place(S.settings.homeId), work = S.settings.workId && place(S.settings.workId);
   const last = S.lastBackup ? new Date(S.lastBackup) : null;
   const M = MONTHS[L()];
   const lastText = last ? tr('Last backup: {date}', { date: es() ? last.getDate() + ' de ' + M[last.getMonth()] : M[last.getMonth()] + ' ' + last.getDate() }) : tr('No backup yet.');
@@ -749,6 +804,9 @@ function settingsSheet() {
     <div class="card" id="st-home"><p class="small">${tr('Home')}</p><b>${home ? esc(homeText()) : tr('Not set yet')}</b>
       <p class="small" style="margin-top:8px">${tr('Each day\'s first trip starts from home.')}</p>
       <button class="btn" data-act="homeedit" style="margin-top:14px">${tr(home ? 'Change the address' : 'Add your home address')}</button></div>
+    <div class="card" id="st-work"><p class="small">${tr('Place of work')}</p><b>${work ? esc(workText()) : tr('Not set yet')}</b>
+      <p class="small" style="margin-top:8px">${tr(WORK_RULE)}</p>
+      <button class="btn" data-act="workedit" style="margin-top:14px">${tr(work ? 'Change the address' : 'Add your place of work')}</button></div>
     <div class="card" id="st-backup"><b>${tr('Backup')}</b>
       <p class="small" style="margin-top:6px">${tr('Everything is kept on this phone only. Save a backup file now and then, and send it to your own email or Drive, so a lost phone doesn\'t mean a lost mileage book.')}</p>
       <p class="small strong" style="margin-top:8px">${lastText}</p>
@@ -763,15 +821,28 @@ function settingsSheet() {
 // Each topic: group, title, extra search words, steps, and an optional Show me tour.
 const TOPICS = [
   { g: 'Start here', t: 'How Drove works', k: 'start begin how works open log automatic empezar como funciona', s: [
-    'At each stop: every time you park, tap the Drove icon on your Home Screen. Drove writes the trip down.',
-    'Tap it when you get back home too. Home counts as a stop.',
+    'At each stop: every time you park, open Drove. It writes the trip down by itself.',
+    'Open it when you get back home too.',
     'Forgot a stop? Tap Add a trip and type where you went. Drove asks when you were there and fixes the miles.',
     'You never have to close Drove. If it is already showing when you unlock your phone, you don\'t have to tap anything.',
     'Each day starts from home by itself. Nothing to tap in the morning.',
     'By hand: after a job, or at the end of the day, tap Add a trip and type where you went. Drove finds the miles.',
     'When your report is due, check the list and tap Send report.'], show: 'main' },
+  { g: 'Start here', t: 'Do I press anything inside Drove?', k: 'push press button tap open closed background automatic nothing inside boton tocar abrir cerrada adentro automatico', s: [
+    'No. Every time you park, open Drove. That\'s all.',
+    'To open Drove, press the Drove picture on your Home Screen, like any other app. Drove sees where you are and saves the drive by itself.',
+    'Wait until it says Logged just now. Then put your phone away.',
+    'It doesn\'t matter if Drove was closed, or still open from before. Is Drove already on the screen when you unlock your phone? Then you do nothing.',
+    'Drove can\'t see you while you drive. If you don\'t open it where you park, it doesn\'t know that you stopped.'] },
+  { g: 'Start here', t: 'Which drives go in the report', k: 'count counts commute home work errand place of work office headquarters report which personal cuenta cuentan casa trabajo oficina mandado reporte', s: [
+    'Put your home and your place of work in Settings. Then Drove knows by itself.',
+    'Straight between home and work: not in the report.',
+    'Home to another place, from there to work, or from there back home: in the report.',
+    'Stopped for something of your own, like groceries? Don\'t open Drove there.',
+    'Is one wrong? Press Work or Personal next to it in the week list.',
+    'No fixed place of work? Leave it empty. Then every drive is in the report until you press Personal.'], show: 'work' },
   { g: 'Start here', t: 'At each stop or by hand', k: 'automatic manual by hand choose mode type write each stop automatico mano parada', s: [
-    'At each stop: every time you park, tap the Drove icon, and Drove saves the trip for you.',
+    'At each stop: every time you park, open Drove, and it saves the trip for you.',
     'By hand: tap Add a trip and type where you went. Drove finds the miles.',
     'Change it any time: open Settings and pick By hand or At each stop under Trips are saved.'], show: 'mode' },
   { g: 'Start here', t: 'Put Drove on your Home Screen', k: 'install home screen icon add app iphone android safari chrome instalar icono pantalla', s: [
@@ -784,6 +855,16 @@ const TOPICS = [
     'iPhone: if you tapped Don\'t Allow, open Settings, then Privacy & Security, then Location Services. Turn it on, and allow it While Using for the browser you used to add Drove (Safari Websites or Chrome).',
     'Android: press and hold the Drove icon, tap App info, then Permissions, then Location, and choose Allow only while using the app.',
     'Drove only looks when you open it. It never follows you.'] },
+  { g: 'Every day', t: 'Going to a different place today', k: 'different another other building office headquarters errand far usual normal new address elsewhere otro lugar edificio oficina sede mandado lejos distinto', s: [
+    'Not going to your usual place? Do the same as every day. Park, then open Drove.',
+    'Drove sees where you are. It doesn\'t matter if you have never been there before.',
+    'Going on to work after that? Open Drove again when you park at work.',
+    'Open it when you get home too.',
+    'By hand: tap Add a trip and type the address under To. Drove finds the miles.'] },
+  { g: 'Every day', t: 'Forgot to open Drove', k: 'forgot forget missed tap late remember olvide abrir tocar tarde', s: [
+    'Still parked there? Open Drove now. It\'s not too late.',
+    'Already gone? Open Drove at your next stop, like always.',
+    'Then tap Add a trip and type the place you forgot. Drove asks when you were there and fixes the miles.'], show: 'add' },
   { g: 'Every day', t: 'Undo a stop logged by mistake', k: 'undo mistake wrong opened by accident remove deshacer error', s: [
     'Right after Drove logs a stop, a card says Logged just now.',
     'Tap Undo on that card. The trip is taken out.',
@@ -823,9 +904,14 @@ const TOPICS = [
     'You type your home address when you start Drove.',
     'Each day\'s first trip starts from home, so you never log leaving the house.',
     'Moved? Tap Settings, then Change the address. Type the new address, tap Find this address, then tap it in the list.'], show: 'home' },
+  { g: 'Places', t: 'Place of work', k: 'work job office headquarters company address commute trabajo oficina empresa direccion', s: [
+    'Tap Settings, then Add your place of work.',
+    'Tap it in the list if you have been there with Drove. Or type the address, tap Find this address, then tap it in the list.',
+    'New job? Tap Change the address. The drives already in your book stay the way they are.'], show: 'work' },
   { g: 'The week', t: 'Work or personal', k: 'work personal switch business private trabajo', s: [
     'Every trip in the week list has a Work and a Personal switch.',
-    'Every trip starts as Work, weekends too. Tap Personal on any that weren\'t.',
+    'Trips start as Work, weekends too. Only the drive straight between home and your place of work starts as Personal.',
+    'Is one wrong? Tap the other one.',
     'Only Work trips go in your report.'], show: 'week' },
   { g: 'The week', t: 'Show the time of each trip', k: 'time clock hour arrived hora', s: [
     'Drove keeps your trips in order without showing the time.',
@@ -935,19 +1021,20 @@ const val = sel => (($(sel) || {}).value || '').trim();
 const GUIDES = {
   start: () => [
     { sel: '#langs', text: 'Pick English or Español.' },
-    { sel: '[data-choose=auto]', text: 'At each stop: every time you park, tap the Drove icon, and Drove saves the trip for you.' },
+    { sel: '[data-choose=auto]', text: 'At each stop: every time you park, open Drove, and it saves the trip for you.' },
     { sel: '[data-choose=manual]', text: 'Or type your trips yourself. Tap the one you want.' },
     { sel: '#how', text: 'Watch how it goes. Or tap Read the steps.' },
     { sel: '[data-act=tohome]', text: 'Tap Next.' },
-    { sel: '#h-q', text: 'Type your home address, with the city.' },
-    { sel: '[data-act=homefind]', text: 'Tap Find this address, then tap your address in the list.' },
+    { sel: '#h-q', text: H.what === 'work' ? 'Have a fixed place of work? Type the address, with the city. If not, leave it empty.' : 'Type your home address, with the city.' },
+    { sel: '[data-act=homefind]', text: H.what === 'work' ? 'Tap Find this address, then tap it in the list.' : 'Tap Find this address, then tap your address in the list.' },
+    { sel: '[data-act=towork]', text: 'Tap Next.' },
     { sel: '[data-act=begin]', text: U.startStep === 'auto' ? 'Tap Start. Your phone asks if Drove may see where you are. Tap Allow.' : 'Tap Start.' }],
   main: () => [
-    { sel: '#logged', text: 'When you tap the Drove icon at a stop, this card shows the trip it just wrote down. Tap Undo if it was a mistake.' },
+    { sel: '#logged', text: 'When you open Drove at a stop, this card shows the trip it just wrote down. Tap Undo if it was a mistake.' },
     { sel: '#nudge', text: 'Your trips are only on this phone. Tap Save a backup and send the file to your own email.' },
     { sel: '#today .list', text: 'Today\'s trips. Tap one to change it.' },
-    { sel: '[data-act=add]', text: auto() ? 'Forgot to tap the Drove icon somewhere? Add the trip here.' : 'After each job, tap here and type where you went.' },
-    { sel: '#week .seg', text: 'Each trip is Work or Personal. Every trip starts as Work. Tap Personal on any that weren\'t.' },
+    { sel: '[data-act=add]', text: auto() ? 'Forgot to open Drove somewhere? Add the trip here.' : 'After each job, tap here and type where you went.' },
+    { sel: '#week .seg', text: 'Each trip is Work or Personal. Is one wrong? Tap the other one.' },
     { sel: '[data-act=prev]', text: 'Look at last week or older weeks here.' },
     { sel: '[data-act=send]', text: 'When your report is due, tap Send report to send your Work trips.' },
     { sel: '[data-act=settings]', text: 'Settings: your name, the rate per mile, Español, and the backup.' },
@@ -966,7 +1053,7 @@ const GUIDES = {
     { sel: '#f-toname', text: 'Type another place you\'ve been to, or give this place a name like Oak Hill job.' },
     { sel: '#f-miles', text: 'Fix the miles if they are wrong. Drove remembers them for next time.' },
     { sel: '#f-kind', text: 'Work or Personal.' },
-    { sel: '[data-act=missed]', text: 'Stopped somewhere on the way without tapping the Drove icon? Tap this to split the trip in two.' },
+    { sel: '[data-act=missed]', text: 'Stopped somewhere on the way without opening Drove? Tap this to split the trip in two.' },
     { sel: '[data-act=saveedit]', text: 'Tap Save when you are done.' }],
   missed: () => [
     { sel: '#f-stop', text: 'Type the place where you stopped and tap it in the list.', need: () => val('#f-stop'), miss: 'Type where you stopped, then tap Next.' },
@@ -981,11 +1068,12 @@ const GUIDES = {
     { sel: '[data-act=dosend]', text: 'Tap Send. Your phone\'s share menu opens. Pick email, text or save.' }],
   settings: () => [
     { sel: '#st-lang', text: 'English or Español.' },
-    { sel: '#st-mode', text: 'Type your trips by hand, or tap the Drove icon at each stop.' },
+    { sel: '#st-mode', text: 'Type your trips by hand, or open Drove each time you park.' },
     { sel: '#st-name', text: 'Your name goes on your reports.' },
     { sel: '#st-rate', text: 'Leave it empty for the IRS rate, or type your company\'s rate.' },
     { sel: '#st-weekend-row', text: 'Never work weekends? Turn this on.' },
     { sel: '#st-home', text: 'Home. Each day\'s first trip starts here. Moved? Tap Change the address.' },
+    { sel: '#st-work', text: 'Your place of work. The drive straight between home and work stays out of your report.' },
     { sel: '#st-backup', text: 'Tap Save a backup file and send it to your own email. On a new phone, open Drove and tap Open a backup file on the very first screen.' },
     { sel: '[data-act=savesettings]', text: 'Tap Save.' }],
   home: () => [
@@ -1014,7 +1102,8 @@ function showMe(what) {
     mode: () => inSheet(settingsSheet, [{ sel: '#st-mode', text: 'Pick By hand or At each stop.' }]),
     showtime: () => inSheet(settingsSheet, [{ sel: '#st-time-row', text: 'Turn this on to see the time of each trip.' }]),
     rate: () => inSheet(settingsSheet, [GUIDES.settings()[3]]),
-    backup: () => inSheet(settingsSheet, [GUIDES.settings()[6]]),
+    work: () => inSheet(settingsSheet, [GUIDES.settings()[6]]),
+    backup: () => inSheet(settingsSheet, [GUIDES.settings()[7]]),
     lang: () => inSheet(settingsSheet, [GUIDES.settings()[0]]),
     week: () => tour([{ sel: '#week .seg', text: 'Tap Work or Personal on each trip.' }]),
     weeks: () => tour([{ sel: '[data-act=prev]', text: 'Tap here for last week, and again for older weeks.' }]),
@@ -1043,6 +1132,7 @@ function checkedBackup(d) {
   const st = out.settings = Object.assign({}, d.settings && typeof d.settings === 'object' ? d.settings : {});
   st.name = text(st.name, 80); st.rate = st.rate == null || st.rate === '' ? '' : String(numOrNull(st.rate) ?? '');
   if (!known.has(st.homeId)) delete st.homeId;
+  if (!known.has(st.workId)) delete st.workId;
   if (st.reportLang !== 'en' && st.reportLang !== 'es') delete st.reportLang;
   out.lastBackup = numOrNull(d.lastBackup); out.nudgeAfter = numOrNull(d.nudgeAfter);
   return out;
@@ -1171,7 +1261,7 @@ function suggestTime() {
 }
 async function autoMiles() {
   const f = $('#f-from'), t = $('#f-to'), m = $('#f-miles'); if (!f || !t || !m) return;
-  suggestTime();
+  suggestTime(); showKind();
   const a = sheetState.fromId && pname(sheetState.fromId) === f.value.trim() ? sheetState.fromId : null;
   const b = sheetState.toId && pname(sheetState.toId) === t.value.trim() ? sheetState.toId : null;
   if (!a || !b || m.value) return;
@@ -1185,7 +1275,7 @@ function pickPlace(tgt, pid) { if (tgt !== 'stop') dropMiles(); sheetState[tgt +
 
 const actions = {
   begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
-  startback: () => { U.startStep = null; U.homeStep = false; render(); },
+  startback: () => { U.startStep = null; U.homeStep = U.workStep = false; render(); },
   install: async () => { if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else toast(tr('Tap the three dots at the top right, then Install app.')); },
   copyaddr: el => { const u = location.origin + location.pathname.replace(/Drove\.html$/, ''); try { navigator.clipboard.writeText(u).then(() => el.textContent = tr('Copied. Now open Safari and paste.')); } catch (e) { el.textContent = u; } },
   langback: () => { S.langChosen = false; save(); render(); },
@@ -1193,7 +1283,12 @@ const actions = {
   how: el => howOpen(el.dataset.how, 'picture'),
   howsteps: el => howOpen(el.dataset.how, 'steps'),
   howclose: () => howClose(),
-  tohome: () => { U.homeStep = true; H.q = ''; H.hits = null; render(); scrollTo(0, 0); },
+  tohome: () => { U.homeStep = true; H.q = ''; H.hits = null; H.what = 'home'; render(); scrollTo(0, 0); },
+  towork: () => { U.workStep = true; H.q = ''; H.hits = null; H.what = 'work'; H.list = false; render(); scrollTo(0, 0); },
+  workback: () => { U.workStep = false; H.q = ''; H.hits = null; H.what = 'home'; render(); scrollTo(0, 0); },
+  workchange: () => { S.settings.workId = null; save(); render(); },
+  workedit: workSheet,
+  workoff: () => { S.settings.workId = null; save(); closeSheet(); render(); toast(tr('Place of work taken out')); },
   homeback: () => { U.homeStep = false; render(); scrollTo(0, 0); },
   homechange: () => { S.settings.homeId = null; save(); render(); },
   homefind: homeFind,
@@ -1337,11 +1432,13 @@ document.addEventListener('click', async e => {
   if (el.dataset.tour) { if (el.dataset.tour === 'end') endTour(); else if (el.dataset.tour === 'back') { tourState.i--; showStep(); } else tourNext(); return; }
   if (el.dataset.homepick) {
     const hit = el.dataset.homepick === 'typed' ? { addr: H.q || val('#h-q'), lat: null, lon: null } : H.hits[+el.dataset.homepick];
-    if (!hit || !hit.addr) return setErr(tr('Type your home address first.'));
-    setHome(hit); toast(tr('Home saved'));
-    if (sheetState.mode === 'home') { closeSheet(); render(); } else render();
-    return;
+    if (!hit || !hit.addr) return setErr(tr(H.what === 'work' ? 'Type the address first.' : 'Type your home address first.'));
+    if (H.what === 'work') { if (!setWork(addressPlace(hit).id)) return; toast(tr('Place of work saved')); }
+    else { setHome(hit); toast(tr('Home saved')); }
+    if (sheetState.mode === 'home' || sheetState.mode === 'work') closeSheet();
+    render(); return;
   }
+  if (el.dataset.workpick) { if (setWork(el.dataset.workpick)) { closeSheet(); render(); toast(tr('Place of work saved')); } return; }
   if (el.dataset.pick) return pickPlace(el.dataset.for, el.dataset.pick);
   if (el.hasAttribute('data-pick-group')) return pickPlace(el.dataset.for, el.parentElement.querySelector('select').value);
   if (el.dataset.pickLang) { S.settings.lang = el.dataset.pickLang; S.langChosen = true; save(); render(); scrollTo(0, 0); return; }
@@ -1383,10 +1480,7 @@ document.addEventListener('change', async e => {
     if (f.value === f.defaultValue && from && from !== sheetState.fromId) { dropMiles(); sheetState.fromId = from; f.value = f.defaultValue = pname(from); autoMiles(); }
     sheetState.placed = false; suggestTime();
   }
-  if (e.target.id === 'f-date' && sheetState.mode === 'add' && !sheetState.kindSet) {
-    const w = workDefault(e.target.value);
-    $$('#sheet [data-sk]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.sk === 'work') === w));
-  }
+  if (e.target.id === 'f-date') showKind();
   if ((e.target.id === 's-from' || e.target.id === 's-to') && e.target.value) {
     sheetState[e.target.id.slice(2)] = e.target.value;
     if (sheetState.from > sheetState.to) { const x = sheetState.from; sheetState.from = sheetState.to; sheetState.to = x; $('#s-from').value = sheetState.from; $('#s-to').value = sheetState.to; }
@@ -1429,7 +1523,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 $('#sheet-wrap').addEventListener('click', e => {
   if (e.target.id !== 'sheet-wrap') return;
   // a form with typing in it stays open: only Close or Save closes it, so nothing typed is lost
-  if (['add', 'edit', 'missed', 'home'].includes(sheetState.mode) && $$('#sheet input.field').some(i => i.type !== 'date' && i.type !== 'time' && i.value !== i.defaultValue)) return;
+  if (['add', 'edit', 'missed', 'home', 'work'].includes(sheetState.mode) && $$('#sheet input.field').some(i => i.type !== 'date' && i.type !== 'time' && i.value !== i.defaultValue)) return;
   closeSheet();
 });
 addEventListener('resize', () => { if (tourState) { const st = tourState.steps[tourState.i]; placeCard($('#tour'), st.sel && $(st.sel)); } });
