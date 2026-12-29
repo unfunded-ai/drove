@@ -98,10 +98,19 @@ const place = pid => S.places.find(p => p.id === pid);
 const pname = pid => { const p = place(pid); if (!p) return tr('Unknown place'); if (pid === S.settings.homeId && !p.name) return tr('Home'); return p.name || p.addr || tr('Unnamed place'); };
 const weekday = date => { const d = parseYmd(date).getDay(); return d > 0 && d < 6; };
 const isWork = t => t.kind ? t.kind === 'work' : (S.settings.weekendPersonal ? weekday(t.date) : true);
-// IRS rate in tenths of a cent per mile, by trip date (the same table as Paid)
-const irsRate = date => date >= '2026-07-01' ? 760 : date >= '2026-01-01' ? 725 : date >= '2025-01-01' ? 700 : date >= '2024-01-01' ? 670 : 655;
+// IRS rate in tenths of a cent per mile, by trip date, newest first (the same table as Paid). A new rate goes in as soon as the IRS
+// announces it: trips use it from its first day on, and Settings names it right away.
+const IRS = [['2027-01-01', 765], ['2026-07-01', 760], ['2026-01-01', 725], ['2025-01-01', 700], ['2024-01-01', 670], ['', 655]];
+const irsRate = date => IRS.find(([from]) => date >= from)[1];
+const rateText = n => (n / 1000).toFixed(3).replace(/0$/, '');
+function irsNow() {
+  const today = ymd(new Date()), next = IRS.filter(([from]) => from > today).pop(), rate = rateText(irsRate(today));
+  return next ? tr('IRS: {rate}. From {date}: {next}', { rate, date: parseYmd(next[0]).toLocaleDateString(L() === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' }), next: rateText(next[1]) }) : tr('IRS rate ({rate})', { rate });
+}
 function rateFor(date) { const r = parseFloat(S.settings.rate); return r > 0 ? r : irsRate(date) / 1000; }
-const worth = t => Math.round((t.miles || 0) * rateFor(t.date) * 100) / 100;   // cents per trip, so totals add up to the rows
+// whole cents per trip, so totals add up to the rows. Worked out in whole numbers: with a rate like 0.765 half a cent comes up often, and it always goes up, as in Paid
+const amount = (mi, rate) => Math.round(Math.round((mi || 0) * 10) * Math.round(rate * 10000) / 1000) / 100;
+const worth = t => amount(t.miles, rateFor(t.date));
 const pairKey = (a, b) => [a, b].sort().join('|');
 const byTime = (x, y) => (x.date + (x.time || '')).localeCompare(y.date + (y.time || ''));
 
@@ -690,7 +699,7 @@ const rangeTrips = (from, to) => S.trips.filter(t => t.date >= from && t.date <=
 function sendSum() {
   const from = sheetState.from, to = sheetState.to, wk = rangeTrips(from, to);
   const r = parseFloat(val('#s-rate').replace(',', '.'));
-  const m = wk.reduce((s, t) => s + (t.miles || 0), 0), v = wk.reduce((s, t) => s + Math.round((t.miles || 0) * (r > 0 ? r : rateFor(t.date)) * 100) / 100, 0);
+  const m = wk.reduce((s, t) => s + (t.miles || 0), 0), v = wk.reduce((s, t) => s + amount(t.miles, r > 0 ? r : rateFor(t.date)), 0);
   const a = parseYmd(from), b = parseYmd(to);
   const box = $('#s-sum'); if (!box) return;
   box.innerHTML = `<div class="row"><span>${tr('Dates')}</span><b>${rangeText(a, b)}, ${b.getFullYear()}</b></div><div class="row"><span>${tr('Work trips')}</span><b>${wk.length}</b></div><div class="row"><span>${tr('Miles')}</span><b>${miles(m)}</b></div><div class="row"><span>${tr('Total')}</span><b id="s-total">${money(v)}</b></div>`;
@@ -711,7 +720,7 @@ function sendSheet() {
     <div class="list" id="s-sum"></div>
     <p class="note-bad" id="s-none" hidden>${tr('No Work trips in these dates.')}</p>
     <label class="f">${tr('Your name, for the report')}<input class="field" id="s-name" value="${esc(S.settings.name)}" placeholder="${tr('Your name')}"></label>
-    <label class="f">${tr('Rate per mile')}<input class="field" id="s-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${irsRate(sheetState.from) !== irsRate(sheetState.to) ? tr('IRS rate, by trip date') : tr('IRS rate ({rate})', { rate: (irsRate(sheetState.to) / 1000).toFixed(3).replace(/0$/, '') })}"></label>
+    <label class="f">${tr('Rate per mile')}<input class="field" id="s-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${irsRate(sheetState.from) !== irsRate(sheetState.to) ? tr('IRS rate, by trip date') : tr('IRS rate ({rate})', { rate: rateText(irsRate(sheetState.to)) })}"></label>
     <p class="small" style="margin-top:-8px">${tr('Leave it empty to use the IRS rate, or type the rate your company pays.')}</p>
     <div class="group" id="s-format"><span class="small strong">${tr('Send it as')}</span>${seg('data-fmt', sheetState.format, ['pdf', 'PDF'], ['csv', tr('Spreadsheet')])}</div>
     <div class="group" id="s-lang"><span class="small strong">${tr('Report language')}</span>${seg('data-rlang', S.settings.reportLang === 'es' ? 'es' : 'en', ['en', 'English'], ['es', 'Español'])}</div>
@@ -735,7 +744,7 @@ function settingsSheet() {
     <div class="group" id="st-mode"><span class="small strong">${tr('Trips are saved')}</span>${seg('data-mode', S.settings.mode === 'manual' ? 'manual' : 'auto', ['auto', tr('At each stop')], ['manual', tr('By hand')])}</div>
     ${HOW ? `<div class="group" id="st-how"><span class="small strong">${tr('Watch how it works')}</span>${howList()}</div>` : ''}
     <label class="f">${tr('Your name, for reports')}<input class="field" id="st-name" value="${esc(S.settings.name)}" placeholder="${tr('Your name')}"></label>
-    <label class="f">${tr('Rate per mile')}<input class="field" id="st-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${tr('IRS rate ({rate})', { rate: (irsRate(ymd(new Date())) / 1000).toFixed(3).replace(/0$/, '') })}"></label>
+    <label class="f">${tr('Rate per mile')}<input class="field" id="st-rate" inputmode="decimal" value="${esc(S.settings.rate)}" placeholder="${irsNow()}"></label>
     <div class="list"><label class="switch" id="st-weekend-row">${tr('Weekend trips count as Personal')}<input type="checkbox" id="st-weekend" ${S.settings.weekendPersonal ? 'checked' : ''}></label><label class="switch" id="st-time-row">${tr('Show the time of each trip')}<input type="checkbox" id="st-time" ${S.settings.showTime ? 'checked' : ''}></label></div>
     <div class="card" id="st-home"><p class="small">${tr('Home')}</p><b>${home ? esc(homeText()) : tr('Not set yet')}</b>
       <p class="small" style="margin-top:8px">${tr('Each day\'s first trip starts from home.')}</p>

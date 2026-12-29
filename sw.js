@@ -1,6 +1,6 @@
 /* Drove keeps its own files for offline use. Trips live in this device's storage. */
 'use strict';
-const revision = 'drove-36';
+const revision = 'drove-37';
 const scope = self.registration.scope;
 const prefix = 'unfunded-drove:' + new URL(scope).pathname + ':';
 const cacheName = prefix + revision;

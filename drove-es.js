@@ -168,6 +168,7 @@ window.DROVE_ES = {
   'Your name': 'Tu nombre',
   'Rate per mile': 'Tarifa por milla',
   'IRS rate ({rate})': 'Tarifa del IRS ({rate})',
+  'IRS: {rate}. From {date}: {next}': 'IRS: {rate}. Desde el {date}: {next}',
   'Leave it empty to use the IRS rate, or type the rate your company pays.': 'Déjalo vacío para usar la tarifa del IRS, o escribe la tarifa que paga tu compañía.',
   'Send it as': 'Enviarlo como',
   'Spreadsheet': 'Hoja de cálculo',
