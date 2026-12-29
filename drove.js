@@ -1177,7 +1177,7 @@ async function autoMiles() {
   if (!a || !b || m.value) return;
   m.placeholder = tr('Working it out…');
   const n = await milesBetween(a, b);
-  m.placeholder = tr('Drove works it out'); if (n != null && !m.value && sheetState.fromId === a && sheetState.toId === b) { m.value = n; sheetState.autoMi = String(n); }
+  m.placeholder = tr('Drove works it out'); if (n != null && !m.value && sheetState.fromId === a && sheetState.toId === b) { m.value = n; sheetState.autoMi = String(n); if (document.activeElement === m) markNumber(m); }
 }
 // miles Drove filled in belong to the two places they were worked out for: another From or To means working them out again. Typed miles stay.
 function dropMiles() { const m = $('#f-miles'); if (m && sheetState.autoMi != null && m.value === sheetState.autoMi) m.value = ''; sheetState.autoMi = null; sheetState.placed = false; }
@@ -1407,8 +1407,22 @@ document.addEventListener('toggle', e => {
   // house rule: one help question open at a time
   if (e.target.matches && e.target.matches('details.topic') && e.target.open) $$('details.topic[open]').forEach(d => { if (d !== e.target) d.open = false; });
 }, true);
+// A tap on the miles box marks the number in it, so typing replaces it: a filled-in 10 and then 12 is 12, not 1012. A second tap puts the cursor where it lands.
+let marked = null;
+function markNumber(el) { marked = el.value ? el : null; if (marked) el.setSelectionRange(0, el.value.length); }
+document.addEventListener('focusin', e => { if (e.target.id === 'f-miles') markNumber(e.target); });
+document.addEventListener('pointerdown', e => { if (e.target === marked) marked = null; }, true);
+document.addEventListener('click', e => { if (marked && e.target === marked) markNumber(marked); }, true);   // lifting the finger or the mouse would unmark it
+document.addEventListener('keydown', e => { if (e.target === marked && /^(Arrow|Home|End)/.test(e.key)) marked = null; }, true);
+document.addEventListener('beforeinput', e => {
+  if (e.target !== marked) return;
+  // a phone that dropped the mark by itself: the first digit still replaces the number
+  if (e.inputType === 'insertText' && /^\d/.test(e.data || '') && marked.selectionStart === marked.selectionEnd) marked.value = '';
+  marked = null;
+}, true);
 document.addEventListener('focusout', e => {
   const id_ = e.target.id;
+  if (e.target === marked) marked = null;
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') setTimeout(() => { const tgt = id_.slice(2), box = $('#ac-' + tgt); if (box && !(document.activeElement && document.activeElement.closest('#ac-' + tgt))) box.innerHTML = ''; autoMiles(); }, 200);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
