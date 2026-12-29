@@ -37,7 +37,7 @@ To run your own copy, put this folder on any web space that has https (a browser
 
 Plain JavaScript. No framework, no build step, nothing to install on a server. On unfunded.ai itself, Cloudflare counts page views, without cookies, and opening Drove asks for one empty address (`/opened/drove`), so the openings can be counted. No place, trip or name is in it. A copy anywhere else does neither. How unfunded.ai counts: [Privacy](https://unfunded.ai/license/#privacy).
 
-- `drove.js` is the whole app. `drove-es.js` is the Spanish. `drove.css` is the look. `drove-how.js` and `drove-how.css` are the three moving pictures that show how it works. `sw.js` keeps the app's own files for offline use.
+- `drove.js` is the whole app. `drove-es.js` is the Spanish. `drove.css` is the look. `drove-how.js` and `drove-how.css` are the three moving pictures that show how it works. `when-you-park-en.png` and `when-you-park-es.png` are the three steps as a picture, which Help can send to somebody. The search in Help (`askHelp` in `drove.js`) understands a whole question, runs in the app and sends nothing. `sw.js` keeps the app's own files for offline use.
 - Trips stay in the browser's storage on the phone. Once a month Drove asks for a backup file.
 - To find an address and the road miles, Drove asks two free services: [Nominatim](https://nominatim.org/) from OpenStreetMap and the [OSRM](https://project-osrm.org/) route server. They get the address or place you typed and the two map points, never a name. Every answer is remembered, and each service is asked at most once a second. Please keep it that way in your copy.
 - When a map service does not answer, Drove says so and lets you type the miles.

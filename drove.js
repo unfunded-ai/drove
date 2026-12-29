@@ -365,6 +365,33 @@ function howClose(all) {
   w.hidden = true; $('#how-sheet').innerHTML = ''; howState.picture = false;
 }
 
+/* ---------- the picture: what to do every time you park (29 Dec 2026) ----------
+   Three steps and nothing else. The last thing on the first start, the top of Help, and a picture file that can be sent to anybody.
+   The two files are made from this same code by tools/drove/park_picture.py. Change a word here: run the tool, move sw.js on. */
+const PARK_FILES = { en: ['when-you-park-en.png', 'Every time you park.png'], es: ['when-you-park-es.png', 'Cada vez que te parquees.png'] };
+const canClose = () => `<p class="can-close">${tr('You can close Drove now.')}</p>`;
+function parkSteps() {
+  const step = (n, title, extra, more) => `<div class="park-step"><div class="park-row"><span class="num">${n}</span><b>${tr(title)}</b>${extra || ''}</div>${more || ''}</div>`;
+  return `<div class="park">
+      ${step(1, 'Open Drove', '<img class="park-icon" src="drove-icon.svg" alt="">')}
+      ${step(2, 'Wait until you see this', '', `<div class="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>Oak Hill HOA · ${miles(5.6)}</p>${canClose()}</div></div>`)}
+      ${step(3, 'Done. Close Drove.')}
+    </div>`;
+}
+// what goes into the picture file: the three steps, and what to do when one was forgotten
+const parkPicture = () => `<h1 class="big">${tr('Every time you park')}</h1><p class="lead2">${tr('When you get home too.')}</p>${parkSteps()}
+    <div class="park-step park-forgot"><b>${tr('Forgot to open it?')}</b><p>${tr('Open Drove at your next stop. Then tap <b>Add a trip</b> and type the place you forgot.')}</p></div>`;
+const parkHelp = () => `<div class="card park-help" id="park"><h3>${tr('Every time you park')}</h3><p class="small">${tr('When you get home too.')}</p>${parkSteps()}
+    <p class="small park-send">${tr(canShareFiles() ? 'Send this picture to someone' : 'Save this picture')}</p>
+    <div class="pair">${(es() ? ['es', 'en'] : ['en', 'es']).map(l => `<button class="chip" data-park="${l}">${tr(l === 'en' ? 'In English' : 'In Spanish')}</button>`).join('')}</div></div>`;
+const parkBlob = {};   // read when Help opens: a phone wants its share menu asked for right on the tap
+const parkRead = l => parkBlob[l] ? Promise.resolve(parkBlob[l]) : fetch(PARK_FILES[l][0]).then(r => r.ok ? r.blob() : null).then(b => b && (parkBlob[l] = new Blob([b], { type: 'image/png' }))).catch(() => null);
+async function parkSend(l) {
+  const b = parkBlob[l] || await parkRead(l), menu = canShareFiles();
+  if (!b) return toast(tr('The picture did not open. Try again when you are online.'));
+  if (await shareFile(b, PARK_FILES[l][1]) && !menu) toast(tr('Picture saved'));
+}
+
 /* ---------- screens ---------- */
 function header() {
   const started = S.onboarded;
@@ -416,15 +443,15 @@ function statusCard() {
   const st = U.status; if (!st) return '';
   if (st.kind === 'logged') {
     const t = S.trips.find(x => x.id === st.tripId); if (!t) return '';
-    return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p>${t.miles == null && (place(t.fromId) || {}).lat == null ? `<p>${tr('Drove doesn\'t know how far that was. Press the trip here below and type the miles.')}</p>` : ''}</div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
+    return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p>${t.miles == null && (place(t.fromId) || {}).lat == null ? `<p>${tr('Drove doesn\'t know how far that was. Press the trip here below and type the miles.')}</p>` : canClose()}</div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
   }
   if (st.kind === 'wait') return `<div class="logged wait"><span class="ck"></span><div><b>${tr(st.text)}</b></div><span></span></div>`;
   if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('Every time you park, open Drove.')}</p>${howLink('stops')}</div><span></span></div>`;
   if (st.kind === 'same') {
     const head = /still/.test(st.text) ? "You're still at {place}." : "You're at {place}.";
-    if (/Too short/.test(st.text)) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('That drive was too short to count, so nothing was logged.')}</p></div>`;
-    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. Next time you park, open Drove. Also when you get home.')}</p>${howLink('stops')}</div>`;
-    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Just drive. The trip starts here. When you park, open Drove.')}</p>${howLink('stops')}</div>`;
+    if (/Too short/.test(st.text)) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('That drive was too short to count, so nothing was logged.')}</p>${canClose()}</div>`;
+    if (S.last && S.last.placeId !== S.settings.homeId && S.trips.some(t => t.date === ymd(new Date()))) return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Nothing new to log. Next time you park, open Drove. Also when you get home.')}</p>${canClose()}${howLink('stops')}</div>`;
+    return `<div class="card next" id="nextstep"><b>${esc(tr(head, st.vars))}</b><p class="small">${tr('Just drive. The trip starts here. When you park, open Drove.')}</p>${canClose()}${howLink('stops')}</div>`;
   }
   return `<div class="card small">${esc(tr(st.text, st.vars))}${st.how ? howLink(st.how) : ''}</div>`;
 }
@@ -496,15 +523,25 @@ function renderStart() {
     </section>`;
     return;
   }
+  if (U.homeStep && U.workStep && U.parkStep) {
+    app.innerHTML = `<section class="col">
+      <button class="tint back" data-act="parkback">${tr('Back')}</button>
+      <h1 class="big">${tr('Every time you park')}</h1>
+      <p class="lead2">${tr('When you get home too.')}</p>
+      ${parkSteps()}
+      <div class="dock"><div><button class="btn start" data-act="begin">${tr('Start')}</button></div></div>
+    </section>`;
+    return;
+  }
   if (U.homeStep && U.workStep) {
-    const has = !!S.settings.workId;
+    const has = !!S.settings.workId, stops = U.startStep === 'auto';
     app.innerHTML = `<section class="col">
       <button class="tint back" data-act="workback">${tr('Back')}</button>
       <h1 class="big">${tr('Where do you work?')}</h1>
       <p class="lead">${tr('The drive between home and work stays out of your report. All other drives go in.')}</p>
       ${has ? `<div class="card" id="h-set"><p class="small">${tr('Place of work')}</p><b>${esc(workText())}</b><button class="tint quiet" data-act="workchange" style="display:block;padding:0;margin-top:10px">${tr('Change')}</button></div>` : homeBox()}
-      <p class="small" style="padding:0 6px">${tr('No fixed place of work? Tap Start. You can add one any time in Settings.')}</p>
-      <div class="dock"><div><button class="btn start" data-act="begin">${tr('Start')}</button></div></div>
+      <p class="small" style="padding:0 6px">${tr(stops ? 'No fixed place of work? Tap Next. You can add one any time in Settings.' : 'No fixed place of work? Tap Start. You can add one any time in Settings.')}</p>
+      <div class="dock"><div><button class="btn start" data-act="${stops ? 'topark' : 'begin'}">${tr(stops ? 'Next' : 'Start')}</button></div></div>
     </section>`;
     return;
   }
@@ -556,7 +593,7 @@ const sheetState = {};
 function openSheet(html, mode) {
   endTour();
   sheetState.mode = mode;
-  $('#sheet').innerHTML = html; $('#sheet-wrap').hidden = false; $('#sheet').scrollTop = 0;
+  $('#sheet').innerHTML = html; $('#sheet').dataset.mode = mode || ''; $('#sheet-wrap').hidden = false; $('#sheet').scrollTop = 0;
   const f = $('#sheet input.field:not([type=date]):not([type=time])'); if (f && matchMedia('(min-width:700px) and (pointer:fine)').matches) f.focus();
 }
 function closeSheet() { endTour(); $('#sheet-wrap').hidden = true; $('#sheet').innerHTML = ''; sheetState.mode = null; }
@@ -839,7 +876,7 @@ function settingsSheet() {
 /* ---------- help ---------- */
 // Each topic: group, title, extra search words, steps, and an optional Show me tour.
 const TOPICS = [
-  { g: 'Start here', t: 'How Drove works', k: 'start begin how works open log automatic empezar como funciona', s: [
+  { g: 'Start here', t: 'How Drove works', k: 'start begin how works open log automatic empezar como funciona use explain learn morning leave every day each stop @how usar explicar @when understand', s: [
     'At each stop: every time you park, open Drove. It writes the trip down by itself.',
     'Open it when you get back home too.',
     'Forgot a stop? Tap Add a trip and type where you went. Drove asks when you were there and fixes the miles.',
@@ -847,146 +884,273 @@ const TOPICS = [
     'Each day starts from home by itself. Nothing to tap in the morning.',
     'By hand: after a job, or at the end of the day, tap Add a trip and type where you went. Drove finds the miles.',
     'When your report is due, check the list and tap Send report.'], show: 'main' },
-  { g: 'Start here', t: 'Do I press anything inside Drove?', k: 'push press button tap open closed background automatic nothing inside boton tocar abrir cerrada adentro automatico', s: [
+  { g: 'Start here', t: 'Do I press anything inside Drove?', k: 'push press button tap open closed background automatic nothing inside boton tocar abrir cerrada adentro automatico touch click do locked lock pocket screen again @when', s: [
     'No. Every time you park, open Drove. That\'s all.',
     'To open Drove, press the Drove picture on your Home Screen, like any other app. Drove sees where you are and saves the drive by itself.',
     'Wait until it says Logged just now. Then put your phone away.',
     'It doesn\'t matter if Drove was closed, or still open from before. Is Drove already on the screen when you unlock your phone? Then you do nothing.',
     'Drove can\'t see you while you drive. If you don\'t open it where you park, it doesn\'t know that you stopped.'] },
-  { g: 'Start here', t: 'Which drives go in the report', k: 'count counts commute home work errand place of work office headquarters report which personal cuenta cuentan casa trabajo oficina mandado reporte', s: [
+  { g: 'Start here', t: 'Can I close Drove?', k: 'close shut leave keep open background swipe pocket done finished after when @close cerrar dejar abierta @logged finished worked wait esperar long', s: [
+    'Yes. Wait until it says Logged just now. Then close it, or leave it open. It doesn\'t matter.',
+    'At your next stop, open Drove again.'] },
+  { g: 'Start here', t: 'Which drives go in the report', k: 'count counts commute home work errand place of work office headquarters report which personal cuenta cuentan casa trabajo oficina mandado reporte @count why not included missing empty store groceries lunch shop personal errand end of day pagan @own @fixedwork', s: [
     'Put your home and your place of work in Settings. Then Drove knows by itself.',
     'Straight between home and work: not in the report.',
     'Home to another place, from there to work, or from there back home: in the report.',
     'Stopped for something of your own, like groceries? Don\'t open Drove there.',
     'Is one wrong? Press Work or Personal next to it in the week list.',
     'No fixed place of work? Leave it empty. Then every drive is in the report until you press Personal.'], show: 'work' },
-  { g: 'Start here', t: 'At each stop or by hand', k: 'automatic manual by hand choose mode type write each stop automatico mano parada', s: [
+  { g: 'Start here', t: 'At each stop or by hand', k: 'automatic manual by hand choose mode type write each stop automatico mano parada @hand switch turn off stop change mode myself yourself', s: [
     'At each stop: every time you park, open Drove, and it saves the trip for you.',
     'By hand: tap Add a trip and type where you went. Drove finds the miles.',
     'Change it any time: open Settings and pick By hand or At each stop under Trips are saved.'], show: 'mode' },
-  { g: 'Start here', t: 'Put Drove on your Home Screen', k: 'install home screen icon add app iphone android safari chrome instalar icono pantalla', s: [
+  { g: 'Start here', t: 'Put Drove on your Home Screen', k: 'install home screen icon add app iphone android safari chrome instalar icono pantalla @install find download app store where lost icon descargar bajar encontrar', s: [
     'iPhone or iPad: tap Share. In Safari, look at the bottom or under More. In Chrome, look at the top next to the address. In other browsers, open the menu.',
     'Tap Add to Home Screen, turn on Open as Web App if you see it, then tap Add.',
     'Android: tap the menu (three dots) and choose Install app or Add to Home screen.',
     'From now on, open Drove from its icon. Everything is saved inside that icon.'] },
-  { g: 'Start here', t: 'Allow Drove to see where you are', k: 'location permission allow gps where denied not allowed ubicacion permiso', s: [
+  { g: 'Start here', t: 'Allow Drove to see where you are', k: 'location permission allow gps where denied not allowed ubicacion permiso @gps turn on off ask says cannot find activar permitir', s: [
     'The first time, your phone asks if Drove may use your location. Tap Allow.',
     'iPhone: if you tapped Don\'t Allow, open Settings, then Privacy & Security, then Location Services. Turn it on, and allow it While Using for the browser you used to add Drove (Safari Websites or Chrome).',
     'Android: press and hold the Drove icon, tap App info, then Permissions, then Location, and choose Allow only while using the app.',
     'Drove only looks when you open it. It never follows you.'] },
-  { g: 'Every day', t: 'Going to a different place today', k: 'different another other building office headquarters errand far usual normal new address elsewhere otro lugar edificio oficina sede mandado lejos distinto', s: [
+  { g: 'Every day', t: 'Going to a different place today', k: 'different another other building office headquarters errand far usual normal new address elsewhere otro lugar edificio oficina sede mandado lejos distinto @other two places supplies materials pick up client customer visit instead comprar materiales cliente visitar', s: [
     'Not going to your usual place? Do the same as every day. Park, then open Drove.',
     'Drove sees where you are. It doesn\'t matter if you have never been there before.',
     'Going on to work after that? Open Drove again when you park at work.',
     'Open it when you get home too.',
     'By hand: tap Add a trip and type the address under To. Drove finds the miles.'] },
-  { g: 'Every day', t: 'Forgot to open Drove', k: 'forgot forget missed tap late remember olvide abrir tocar tarde', s: [
+  { g: 'Every day', t: 'Forgot to open Drove', k: 'forgot forget missed tap late remember olvide abrir tocar tarde @forgot @later yesterday next day didnt open never ayer dia siguiente', s: [
     'Still parked there? Open Drove now. It\'s not too late.',
     'Already gone? Open Drove at your next stop, like always.',
     'Then tap Add a trip and type the place you forgot. Drove asks when you were there and fixes the miles.'], show: 'add' },
-  { g: 'Every day', t: 'Undo a stop logged by mistake', k: 'undo mistake wrong opened by accident remove deshacer error', s: [
+  { g: 'Every day', t: 'Undo a stop logged by mistake', k: 'undo mistake wrong opened by accident remove deshacer error @undo delete trip cancel take out get rid duplicate twice borrar viaje quitar doble @logged', s: [
     'Right after Drove logs a stop, a card says Logged just now.',
     'Tap Undo on that card. The trip is taken out.',
     'Later, tap the trip and choose Delete this trip.'], show: 'undo' },
-  { g: 'Every day', t: 'Why nothing was logged', k: 'nothing logged not working same place short rough no funciona', s: [
+  { g: 'Every day', t: 'Why nothing was logged', k: 'nothing logged not working same place short rough no funciona @notlog broken problem empty missing record save show guardo anoto registro falla', s: [
     'You opened Drove at the same place as last time.',
     'You only moved to another building on the same job site.',
     'The drive was very short.',
     'Your device only knows roughly where you are, like most computers.',
     'Drove is not allowed to see where you are. See Allow Drove to see where you are.'] },
-  { g: 'Every day', t: 'Add a trip', k: 'add manual type write forgot trip back return round agregar escribir olvide regreso vuelta', s: [
+  { g: 'Every day', t: 'Add a trip', k: 'add manual type write forgot trip back return round agregar escribir olvide regreso vuelta @hand @back both ways there missing enter put in myself ida @typemiles @why', s: [
     'Tap Add a trip, under Today.',
     'Type where you started and where you went. Places you have been to before show up as you type. Tap one.',
     'Drove fills in the miles. If it can\'t, type them or tap Check the miles on a map.',
     'Drove back the same way? Turn on And back, and Drove saves the trip back too.',
     'Tap Save.'], show: 'add' },
-  { g: 'Every day', t: 'Forgot the trip from home in the morning', k: 'forgot morning home first trip order chronological drag olvide manana casa orden', s: [
+  { g: 'Every day', t: 'Forgot the trip from home in the morning', k: 'forgot morning home first trip order chronological drag olvide manana casa orden @morning', s: [
     'Tap Add a trip.',
     'From: Home (Drove may fill in where your last trip ended; change it to Home). To: your first job.',
     'Tap Save. The trip goes before your first job of the day by itself.'], show: 'add' },
-  { g: 'Every day', t: 'A stop you missed on the way', k: 'missed stop split between forgot to open parada dividir', s: [
+  { g: 'Every day', t: 'A stop you missed on the way', k: 'missed stop split between forgot to open parada dividir @between middle two trips one camino medio', s: [
     'Tap the trip that skipped the stop.',
     'Tap I stopped somewhere on the way.',
     'Type the place and tap Save. Drove splits it into two trips with the right miles.'], show: 'missed' },
-  { g: 'Every day', t: 'Change a trip', k: 'edit change fix miles time date wrong cambiar corregir', s: [
+  { g: 'Every day', t: 'Change a trip', k: 'edit change fix miles time date wrong cambiar corregir @edit correct incorrect update address place number delete editar arreglar mal direccion equivocado @typemiles @why reason motivo', s: [
     'Tap the trip in Today or in the week list.',
     'Change the date, places, miles or the reason.',
     'Tap Save. If you change the miles, Drove remembers them for next time.'], show: 'edit' },
-  { g: 'Places', t: 'Give a place a name', k: 'name rename place job address nombre lugar', s: [
+  { g: 'Places', t: 'Give a place a name', k: 'name rename place job address nombre lugar @name call called shows label llamar', s: [
     'Tap a trip that goes to the place.',
     'In To, type a name you will recognize, like Oak Hill job.',
     'Tap Save. A place with no name yet gets the name on every trip to it.'], show: 'edit' },
-  { g: 'Places', t: 'Job sites with several buildings', k: 'building buildings campus hoa complex number edificio', s: [
+  { g: 'Places', t: 'Job sites with several buildings', k: 'building buildings campus hoa complex number edificio @campus walk walked next same property many address caminar mismo varios', s: [
     'Moving between buildings on the same site is not logged as a trip.',
     'When you add a trip by hand, buildings on the same street show up once, with a small list to pick the building.'] },
-  { g: 'Places', t: 'Home', k: 'home house address start of day move moved casa direccion', s: [
+  { g: 'Places', t: 'Home', k: 'home house address start of day move moved casa direccion @moved live new address change where leave vivo nueva cambie mude', s: [
     'You type your home address when you start Drove.',
     'Each day\'s first trip starts from home, so you never log leaving the house.',
     'Moved? Tap Settings, then Change the address. Type the new address, tap Find this address, then tap it in the list.'], show: 'home' },
-  { g: 'Places', t: 'Place of work', k: 'work job office headquarters company address commute trabajo oficina empresa direccion', s: [
+  { g: 'Places', t: 'Place of work', k: 'work job office headquarters company address commute trabajo oficina empresa direccion @workplace set add enter put fixed new office change where poner donde nueva @fixedwork', s: [
     'Tap Settings, then Add your place of work.',
     'Tap it in the list if you have been there with Drove. Or type the address, tap Find this address, then tap it in the list.',
     'New job? Tap Change the address. The drives already in your book stay the way they are.'], show: 'work' },
-  { g: 'The week', t: 'Work or personal', k: 'work personal switch business private trabajo', s: [
+  { g: 'The week', t: 'Work or personal', k: 'work personal switch business private trabajo @personal private own mark change not @own', s: [
     'Every trip in the week list has a Work and a Personal switch.',
     'Trips start as Work, weekends too. Only the drive straight between home and your place of work starts as Personal.',
     'Is one wrong? Tap the other one.',
     'Only Work trips go in your report.'], show: 'week' },
-  { g: 'The week', t: 'Show the time of each trip', k: 'time clock hour arrived hora', s: [
+  { g: 'The week', t: 'Show the time of each trip', k: '@time clock hour arrived hora when o clock see hours que horas', s: [
     'Drove keeps your trips in order without showing the time.',
     'If you want to see the time, open Settings and turn on Show the time of each trip.'], show: 'showtime' },
-  { g: 'The week', t: 'Weekend trips', k: 'weekend saturday sunday fin de semana sabado domingo', s: [
+  { g: 'The week', t: 'Weekend trips', k: '@weekend weekend saturday sunday fin de semana sabado domingo on call guardia', s: [
     'Weekend trips start as Work too, for when you are on call.',
     'If you never drive for work on weekends, open Settings and turn on Weekend trips count as Personal.'], show: 'weekend' },
-  { g: 'The week', t: 'Send the report', k: 'send report pdf spreadsheet excel email boss company enviar reporte jefe', s: [
+  { g: 'The week', t: 'Send the report', k: 'send report pdf spreadsheet excel email boss company enviar reporte jefe @send print hand in give turn office hr name how get where file mandar imprimir correo entregar oficina archivo nombre', s: [
     'Tap Send report, under the week.',
     'Pick what it covers: 1 week, 2 weeks or 1 month. Or set the dates yourself.',
     'Check your name and the rate per mile.',
     'Choose PDF or Spreadsheet and the report language, then tap Send.',
     'Your phone\'s share menu opens. Pick email, text or save.'], show: 'send' },
-  { g: 'The week', t: 'Rate per mile', k: 'rate irs money cents per mile pay tarifa dinero', s: [
+  { g: 'The week', t: 'Rate per mile', k: 'rate irs money cents per mile pay tarifa dinero @rate how much paid reimburse reimbursement amount dollars worth cuanto pagan pago reembolso', s: [
     'Leave the rate empty and Drove uses the IRS rate for each trip\'s date.',
     'If your company pays a different rate, type it in Settings or on the Send report screen, like 0.70.'], show: 'rate' },
-  { g: 'The week', t: 'Last week and older weeks', k: 'last week previous older history semana pasada', s: [
+  { g: 'The week', t: 'Last week and older weeks', k: 'last week previous older history semana pasada see look find old before month past ver antes mes anterior @older', s: [
     'Under the week\'s title, tap Previous week or Next week.',
     'You can send the report for any week.'], show: 'weeks' },
-  { g: 'Your data', t: 'Back up your mileage book', k: 'backup back up save copy lost phone respaldo copia', s: [
+  { g: 'Your data', t: 'Back up your mileage book', k: 'backup back up save copy lost phone respaldo copia @lost stolen broken gone keep safe perder perdi robaron guardar gone', s: [
     'Your trips are kept on this phone only. If the phone is lost or broken, they are gone.',
     'Open Settings and tap Save a backup file.',
     'Your phone\'s share menu opens. Send the file to your own email, or save it in Google Drive or iCloud.',
     'Once a month, Drove reminds you with a small card on Today.'], show: 'backup' },
-  { g: 'Your data', t: 'Move to a new phone', k: 'new phone restore move open backup nuevo telefono celular', s: [
+  { g: 'Your data', t: 'Move to a new phone', k: 'new phone restore move open backup nuevo telefono celular @newphone lost broken stolen get back transfer switch recuperar pasar cambiar', s: [
     'On the new phone, open Drove and put it on the Home Screen.',
     'Open Settings and tap Open a backup file.',
     'Pick the backup file from your email or Drive. All your trips are back.'], show: 'backup' },
-  { g: 'Your data', t: 'What Drove sends', k: 'privacy data map openstreetmap send track privacidad', s: [
+  { g: 'Your data', t: 'What Drove sends', k: 'privacy data map openstreetmap send track privacidad @privacy boss see watch spy follow know where am safe secret jefe ver espiar seguir saber donde seguro', s: [
     'Drove looks at where you are only when you open it.',
     'To find addresses and road miles, it asks the free OpenStreetMap service. It sends the map points and the places you type, never your name.',
     'Your trips and reports never leave your phone unless you send them.',
     'If you send a report in a different language than you use Drove in, only the words you typed under Why go to unfunded.ai, to be translated. Nothing is kept.',
     'Addresses and miles © OpenStreetMap contributors.'] },
-  { g: 'Your data', t: 'Español', k: 'spanish espanol idioma language', s: [
+  { g: 'Your data', t: 'Español', k: 'spanish espanol idioma language @lang english ingles change translate cambiar traducir', s: [
     'Open Settings and choose Español under Language.',
     'The report can be in English or Spanish. Choose it on the Send report screen.'], show: 'lang' },
-  { g: 'Your data', t: 'Delete everything', k: 'delete erase wipe start over borrar todo', s: [
+  { g: 'Your data', t: 'Delete everything', k: 'delete erase wipe start over borrar todo @wipe reset clear all fresh again empezar nuevo reiniciar', s: [
     'Open Settings and tap Delete everything at the bottom.',
     'Save a backup file first if you might want your trips back.'] }
 ];
+/* ---------- the search in Help: ask it the way you would say it (29 Dec 2026) ----------
+   People type a whole problem, like in Google. The small words are skipped, words that mean the same count as one, a typing mistake is forgiven,
+   and the best answer comes up already open. When it is not sure, the closest three. It never says only "nothing found".
+   Everything happens here in the app: what somebody types is not sent or kept. */
+const plain = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').replace(/<[^>]+>/g, ' ').replace(/[^a-z0-9@]+/g, ' ').replace(/home ?screen/g, 'homescreen').trim();
+const SMALL = new Set(('a i no not dont didnt doesnt isnt wasnt wont cant cannot couldnt anything never idea back today hoy someone all an the to my me we our ours us you your yours it its is are was were be been being am im ive id ill do does did done if then than when what whats how why where who which can could should would will shall may might must '
+  + 'have has had having need needs want wants for of on in at with that thats this these those there theres here so and or but because just also too very really get gets getting got go goes going went from by about any some as into out up she her hers he his him they them their '
+  + 'drove app application thing things please help hi hello say says said tell know think make makes made put use one lets let still even only like time day days way every all let trip trips drive drives drove driving driven ride rides '
+  + 'el la los las lo un una unos unas de del al a en y o que como cuando donde por para con sin mi mis me tu tus te su sus se es son soy estoy esta estan estaba era fue fui ser si yo ella ellos nos hay ha he han tengo tiene tener quiero quiere puedo puede hago hacer hace debo voy va van ir ya muy mas pero porque cual cuales eso esto ese este aplicacion viaje viajes manejo manejar algun alguna algo cada dia dias vez cosa ayuda').split(' '));
+// what a whole phrase means. The mark on the right stands in the words (k) of the topics it belongs to.
+const SAYS = [
+  [/\b(not|isnt|doesnt|dont|didnt|wont|cant|never|no|nothing|nunca|nada)( \w+){0,3} (sav\w*|record\w*|log\w*|show\w*|regist\w*|guard\w*|anot\w*|grab\w*|appear\w*|sale|aparec\w*|sali\w*|count\w*)\b(?! in)/, '@notlog'],
+  [/\b(trip|drive|one|stop|viaje|parada)s?( is| was| are)? missing\b|\bwhere (did|is|are|were) (my|the) (trips?|drives?|miles)\b|\bfalta\w*( \w+){0,2} viajes?\b/, '@notlog'],
+  [/\b(not|isnt|doesnt|dont|didnt|wont|stopped|no|never) (really |even )?(working|work|funciona\w*|sirve)\b(?! (on|in|at|there|here|for)\b)/, '@notlog'],
+  [/\b(you ?re|youre|estas) (still )?(at|en)\b|\bnothing (new|happen\w*)\b|\bnada nuevo\b|\bya estoy en\b|\b(doesnt|dont|didnt|not|no) (do|doing|hace) (anything|nothing|nada)( when i open| when you open|$)/, '@notlog'],
+  [/\b(leave|leaving|left|keep|stay\w*|remain\w*|have it|has to be|needs? to be|must be|deja\w*|queda\w*)( \w+){0,3} (open|closed|running|on|abiert\w*|cerrad\w*)\b/, '@close'],
+  [/\b(clos\w+|shut|swip\w+|quit|cerr\w+|cierr\w+)\b/, '@close'],
+  [/\b(start|starting|begin) (all )?(over|again|fresh)\b|\bfrom scratch\b|\b(delete|erase|clear|borra\w*) (everything|all|todo\w*)\b|\bde nuevo\b|\bdesde cero\b/, '@wipe'],
+  [/\b(there and back|round ?trip|both ways|and back|ida y vuelta|de regreso|same way|regrese|volvi)\b/, '@back'],
+  [/\b(weekends?|saturdays?|sundays?|sabados?|domingos?|fin de semana|on call)\b/, '@weekend'],
+  [/\b(on (my|the|our) way|in ?between|between|along the way|en el camino|entre)\b/, '@between'],
+  [/\b(parking lot|estacionamiento|parqueo)\b|\b(same|next|many|several|multiple|mismo|misma|varios|muchos)( \w+){0,2} (site|address|property|buildings?|complex|edificios?|direccion|propiedad)\b|\bbuildings\b( \w+){0,4} \bsame\b/, '@campus'],
+  [/\b(track\w*|follow\w*|spy\w*|watch\w*|see\w*|sees|know\w*|espi\w*|sigue\w*|ver|sabe\w*|ve)( \w+){0,3} (me|where i am|where i go|where im|donde estoy|donde voy|donde ando)\b|\b(track\w*|spy\w*|spies|privacy|private|privacidad|rastre\w*)\b/, '@privacy'],
+  [/\b(not|isnt|arent|no es) (mine|ours|my usual|my normal|mio|mia|nuestro)\b|\b(not|instead of|other than|different from|no es|en vez de|en lugar de|not to|not at)( \w+){0,2} (work|office|hq|headquarters|workplace|job|trabajo|oficina|sede)\b/, '@other'],
+  [/\b(another|other|different|new|two|three|otro|otra|otros|distint\w*|diferente|dos|tres)( \w+){0,2} (place|places|building|buildings|location|locations|site|sites|job|jobs|office|property|properties|town|city|lugar|lugares|edificio|edificios|sitio|trabajo|propiedad)\b(?! address)|\bsomewhere else\b|\belsewhere\b/, '@other'],
+  [/\b(no|not|stop|dont want|turn off|quitar)( \w+){0,4} automatic\w*\b|\b(by hand|manual\w*|myself|yourself|type (it|them|a trip|my trips)|write (it|them)|a mano|yo mismo|yo misma)\b/, '@hand'],
+  [/\bon (my|an|a|the|her|his) (ipad|tablet|android|samsung)\b|\b(homescreen|install\w*|download\w*|pantalla de inicio|descarg\w*|instal\w*)\b|\b(cant|cannot|dont|where|no) (find|see|is|encuentro) (it|the app|the icon|drove|la app|la aplicacion)\b/, '@install'],
+  [/\b(next day|yesterday|last night|the day after|ayer|al otro dia|dia siguiente|anoche)\b/, '@later'],
+  [/\b(forg\w+|forot|didnt open|did not open|doesnt open|never opened|not open|olvid\w+|no abri\w*|no lo abri|no la abri)\b/, '@forgot'],
+  [/\b(count\w*|get paid|included?|in the report|in my report|(not|isnt|no esta) (in|on|en) (there|it|the list|the report|la lista|el reporte)|cuent\w+|en el reporte|incluye\w*)\b/, '@count'],
+  [/\b(gps|dont allow|didnt allow|not allowed|allow|permitir|locations? (is |was )?(off|on|services?|permission)|(turn|allow|enable|give)( \w+){0,3} location|ubicacion|permiso|location)\b/, '@gps'],
+  [/\b(new|another|other|different|switch\w*|changed|nuevo|otro|cambie de) (cell ?)?(phone|cellphone|iphone|celular|telefono)\b/, '@newphone'],
+  [/\b(lost|lose|stolen|broke|broken|dropped|perd\w+|rob\w+|rompi\w*|dan[oa]\w*)( \w+){0,3} (phone|iphone|cellphone|celular|telefono)\b|\b(phone|celular|telefono)( \w+){0,2} (lost|stolen|broke|broken|died|gone|perdi\w*|roto|robado)\b/, '@lost'],
+  [/\b(moved|moving)(?! (my|the) (car|truck|van))\b|\b(new house|new home|new address|me mude|nos mudamos|cambi\w+ de casa|casa nueva|nueva casa)\b(?! to a new office)/, '@moved'],
+  [/\b(wrong|incorrect|fix|edit|correct|not right|mal|incorrect\w*|equivocad\w*|corregir|corrij\w*|corrige\w*|me equivoque|arregl\w+|too many miles|too few miles)\b/, '@edit'],
+  [/\bnever (made|did|drove|went)\b|\b((delete|remove)d?(?!( \w+){0,2} (icon|app)\b)|cancel|undo|get rid of|take out|by mistake|by accident|accident\w*|twice|borr\w+|quit(ar|o)|elimin\w+|por error|sin querer|deshacer)\b/, '@undo'],
+  [/\bshow (it|this|them|my boss|the boss|my manager)\b|\b(e?mail\w*|text (it|this|my|the)|send\w*|submit\w*|turn (it |this )?in|hand (it |this )?in|share|print\w*|pdf|excel|spreadsheet|mand\w+|envi\w+|entreg\w+|imprim\w+)\b/, '@send'],
+  [/\b0 \d\d\d?\b|\b(how much|cents|rate|irs|reimburs\w*|per mile|a mile|dollars|cuanto|centavos|tarifa|por milla|la milla)\b/, '@rate'],
+  [/\b(personal|private trip|not (for )?work|not a work|my own)\b/, '@personal'],
+  [/\b(spanish|english|language|espanol|ingles|idioma)\b/, '@lang'],
+  [/\b(trips?|miles|everything|all|data|book|viajes?|millas|todo)( \w+){0,3} (gone|disappear\w*|vanish\w*|lost|empty now|desapareci\w*|perdi\w*|se fueron)\b|\bse (me )?(borr\w+|perdi\w+)\b|\b(deleted?|removed?|erased?|borr\w+|quit\w+)( \w+){0,2} (icon|icono|app|aplicacion)\b/, '@lost'],
+  [/\b(put|get|have|install|set up|pon\w*)( \w+){0,3} on (my|the|her|his|their) (phone|iphone|android|samsung|galaxy|pixel|motorola|ipad|tablet)\b|\b(deleted?|removed?|borr\w+)( \w+){0,2} (icon|icono)\b/, '@install'],
+  [/\b(type|put|enter|write|change|escrib\w*|pon\w*|cambi\w*)( \w+){0,3} (miles|millas)\b/, '@typemiles'],
+  [/\b(but|and) (it|drove|the app) (says?|said|shows?|put|has|gives?)\b|\bpero (dice|sale|pone|puso)\b/, '@edit'],
+  [/\b(gas|gasoline|coffee|eat|ate|comer|lunch|breakfast|dinner|food|store|grocer\w*|shopping|kids?|daughter|son|school|dentist|doctor|gym|church|friend|gasolina|cafe|almuerzo|comida|tienda|hijos?|hijas?|escuela|dentista|iglesia|amig[oa])\b/, '@own'],
+  [/\b(when|before|after|cuando|antes|despues)( \w+){0,3} (open|abr\w+|park\w*|parque\w*|estacion\w*|lleg\w*|leave|arrive|start|drive|manej\w+)\b|\bopen (it|drove|the app)( \w+){0,2} (when|before|after)\b/, '@when'],
+  [/\b(what is (this|it|drove)( app)? for|para que (es|sirve)|connect\w*|bluetooth|carplay|plug\w*|conect\w*)\b/, '@how'],
+  [/\b(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|last (week|month|year)|old(er)? (trips?|weeks?|months?)|(semana|mes|ano) pasad[oa]|weeks? ago)\b(?! i\b)/, '@older'],
+  [/\b(complicated|complicado|difficult|dificil|too hard|no idea|confus\w*|dont (understand|get it|know (what|how))|not sure (what|how)|no (entiendo|se (que|como))|what (am i|do i|should i|to)( \w+){0,2} do|end of the day|al final del dia)\b|\b(two|three|four|five|several|many|multiple|dos|tres|cuatro|varias|muchas) (\w+ )?(stops|paradas)\b/, '@how'],
+  [/\bopen\w*( \w+){0,5} home\b|\babri\w*( \w+){0,5} casa\b/, '@how'],
+  [/\b(logged just now|just now|anotado ahorita)\b/, '@logged'],
+  [/\b(reason|purpose|note|notes|why (i|we|she|he) (went|was|drove)|motivo|razon|por que fui)\b/, '@why'],
+  [/\b(start|count|counts|counted|pay|pays|paid|cuent\w+|pag\w+|empez\w+)( \w+){0,3} (from|desde) (\w+ )?(hq|headquarters|work|office|oficina|sede|trabajo)\b|\b(dont|no) (have|tengo)( \w+){0,2} (office|workplace|hq|headquarters|oficina|trabajo)\b/, '@fixedwork'],
+  [/\b(went|go|drive|drove|had to go|going)( \w+){1,6} for (work|the company|my job|my boss)\b|\b(client|customer|meeting|cliente|junta|reunion)\b/, '@other'],
+  [/\b(who|quien|quienes)( \w+){0,2} (sees?|ve|ven|knows?|sabe|watch\w*|gets?)\b|\b(my|our|the|mi|mis) (information|info|personal data|datos|informacion)\b|\b(que|dont want)( \w+){0,2} (vean|see)\b|\b(vigil\w*|monitor\w*|surveil\w*)\b/, '@privacy'],
+  [/\b(phone|battery|celular|telefono|bateria)( \w+){0,3} (off|dead|at home|in the car|apagad[oa]|en casa)\b|\bleft my (phone|cell)|\bse me (fue|paso)\b|\bin a (hurry|rush)\b/, '@forgot'],
+  [/\b(what|the|show|see|exact|arrival|que|la) (time|hours?|hora|horas)\b(?! i (forget|forgot))|\bo ?clock\b/, '@time'],
+  [/\b(in the morning|every morning|this morning|por la manana|en la manana|leave the house|leave home|salgo de (la )?casa)\b/, '@morning'],
+  [/\b(name|nombre|rename|call it|llam\w+)\b/, '@name'],
+  [/\b(where|address|add|enter|set|change|donde|direccion|agreg\w*|pon\w*)( \w+){0,4} (i work|my work|work|office|workplace|job|headquarters|hq|trabajo|oficina|sede)\b|\bwork address\b|\b(new|nueva|nuevo) (office|work|job|workplace|trabajo|oficina|empleo)\b/, '@workplace'],
+  [/\b(how does (it|this|the app|drove)( \w+)? work|how (do i|to) (use|start)|what do i do|como (funciona|se usa|lo uso|la uso)|explain)\b/, '@how']];
+// words that mean the same. The first one stands for all of them.
+const SAME = {};
+for (const line of ['close closed closing shut quit swipe cerrar cerrada cerrado cierro cierra cerre', 'open opened opening opens launch abrir abro abre abri abierta abierto', 'press pressed push pushed tap tapped click clicked button buttons touch touched tocar toco toca boton botones apretar presionar aprieto',
+  'forget forgot forgotten forgetting forgets olvide olvido olvida olvidar olvidado olvidaste', 'miss missed missing skipped skip', 'different another other elsewhere otro otra otros otras distinto diferente', 'building buildings edificio edificios', 'place places spot lugar lugares sitio location locations',
+  'work job jobs workplace trabajo trabajos empleo', 'office hq headquarters sede oficina', 'home house casa hogar', 'count counts counted counting cuenta cuentan contar', 'send sending sent email mail emailed submit share enviar envio mandar mando manda correo', 'boss manager supervisor hr jefe jefa patron', 'company employer empresa compania',
+  'mile miles mileage distance millas milla distancia kilometers', 'wrong incorrect mal incorrecto equivocado', 'mistake accident accidentally error', 'delete remove erase cancel borrar borro quitar eliminar', 'change changed changing edit fix correct update cambiar cambio corregir arreglar editar', 'phone phones cell cellphone iphone android celular telefono movil',
+  'new nuevo nueva', 'lost lose losing stolen broke broken perdi perdio perder robaron roto', 'save saved saving record recorded recording log logged logging register registered guardar guardo guarda anotar anoto registrar', 'report reports reporte reportes', 'pay pays paid paying reimburse reimbursed reimbursement pagan paga pago reembolso', 'rate cents irs tarifa centavos',
+  'week weeks semana semanas', 'weekend saturday sunday saturdays sundays sabado domingo sabados domingos', 'last previous older past pasada pasado anterior', 'address direccion', 'name names called nombre rename', 'personal private', 'store stores groceries grocery shopping shop lunch gas tienda compras mandado mandados errand errands', 'supplies supply materials material parts depot materiales comprar',
+  'morning manana', 'stop stops stopped parada paradas pare paro parar', 'park parked parking parqueo parquear parqueado estacionar', 'allow permission permiso permitir', 'see look view ver veo', 'copy backup copia respaldo', 'hour hours clock hora horas', 'walk walked walking caminar camine', 'automatic automatically automatico', 'start begin empezar empiezo comenzar', 'yesterday ayer', 'install download instalar descargar bajar', 'add enter agregar agrego anadir']) {
+  const w = line.split(' '); for (const x of w) SAME[x] = w[0];
+}
+const stem = w => SAME[w] || (w.length > 4 && SAME[w.replace(/(ing|ed|es|s)$/, '')]) || (w.length > 4 ? w.replace(/(ing|ed|s)$/, '') : w);
+// how far apart two words are: a wrong, missing, extra or swapped letter counts as one
+function apart(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let two = [], one = Array.from({ length: b.length + 1 }, (x, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= b.length; j++) {
+      now[j] = Math.min(one[j] + 1, now[j - 1] + 1, one[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) now[j] = Math.min(now[j], two[j - 2] + 1);
+    }
+    two = one; one = now;
+  }
+  return one[b.length];
+}
+let helpIndex = null;
+function buildHelpIndex() {
+  const bag = x => new Set(plain(x).split(' ').filter(w => w && !SMALL.has(w)).map(w => w[0] === '@' ? w : stem(w)));
+  const topics = TOPICS.map(t => ({ t, title: bag(t.t + ' ' + trIn('es', t.t)), keys: bag(t.k), steps: bag(t.s.concat(t.s.map(x => trIn('es', x))).join(' ')) }));
+  const df = {}; for (const x of topics) for (const w of new Set([...x.title, ...x.keys])) df[w] = (df[w] || 0) + 1;
+  const words = new Set(Object.keys(SAME).concat([...SMALL])); for (const t of TOPICS) for (const w of plain([t.t, trIn('es', t.t), t.k, ...t.s, ...t.s.map(x => trIn('es', x))].join(' ')).split(' ')) if (w && w[0] !== '@') words.add(w);
+  return { topics, df, words };
+}
+// { sure, list }: the topics in the order of how well they fit, and if the first one stands out
+function askHelp(q) {
+  const X = helpIndex || (helpIndex = buildHelpIndex());
+  let raw = plain(q).split(' ').filter(Boolean);
+  const typing = /[a-z0-9\u00e0-\u00ff]$/i.test(q);   // the last word may be half typed
+  raw = raw.map((w, i) => {
+    if (X.words.has(w) || w.length < 4 || (typing && i === raw.length - 1 && [...X.words].some(x => x.startsWith(w)))) return w;
+    const max = w.length > 7 ? 2 : 1; let best = w, d = max + 1;
+    for (const x of X.words) { if (x.length < 3 || x[0] !== w[0] && max < 2) continue; const n = apart(w, x, max); if (n < d) { d = n; best = x; } }
+    return best;
+  });
+  const said = raw.join(' '), tokens = new Map();
+  for (const [re, mark] of SAYS) if (re.test(said)) tokens.set(mark, 1);
+  raw.forEach((w, i) => {
+    if (SMALL.has(w)) return;
+    if (typing && i === raw.length - 1 && !X.words.has(w) && w.length > 1) { for (const x of X.words) if (x.startsWith(w) && !SMALL.has(x)) { const s = stem(x); if (!tokens.has(s)) tokens.set(s, .6); } }
+    else tokens.set(stem(w), 1);
+  });
+  const N = X.topics.length, idf = w => Math.log(1 + N / (X.df[w] || N));
+  const list = X.topics.map(x => {
+    let s = 0;
+    for (const [w, much] of tokens) s += much * idf(w) * (x.title.has(w) ? (x.keys.has(w) ? 3.4 : 3) : x.keys.has(w) ? (w[0] === '@' ? 4 : 2.2) : x.steps.has(w) ? .5 : 0);
+    return { t: x.t, s };
+  }).filter(x => x.s > 1).sort((a, b) => b.s - a.s);
+  const many = raw.filter(w => !SMALL.has(w)).length > 1;
+  return { many, list, sure: !!list.length && list[0].s >= 5 && (list.length === 1 || list[0].s >= list[1].s * (many ? 1.12 : 1.5)) };
+}
+const topicRow = (t, open) => `<details class="topic"${open ? ' open' : ''}><summary>${tr(t.t)}</summary><ol>${t.s.map(x => `<li>${tr(x)}</li>`).join('')}</ol>${t.show ? `<button class="btn" data-show="${t.show}">${tr('Show me')}</button>` : ''}</details>`;
+const topicList = (title, topics, open) => `<p class="sect help-g">${tr(title)}</p><div class="list${open ? ' best' : ''}">${topics.map(t => topicRow(t, open)).join('')}</div>`;
 function helpList(q) {
-  const norm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const nq = norm(q.trim());
-  const list = TOPICS.filter(t => !nq || norm(tr(t.t) + ' ' + t.t + ' ' + t.k + ' ' + t.s.map(x => tr(x)).join(' ')).includes(nq));
-  const groups = [...new Set(list.map(t => t.g))];
-  const watch = nq || !HOW ? '' : `<p class="sect help-g">${tr('Watch how it works')}</p>${howList()}`;
-  return groups.length ? watch + groups.map(g => `<p class="sect help-g">${tr(g)}</p><div class="list">${list.filter(t => t.g === g).map(t => `
-    <details class="topic"><summary>${tr(t.t)}</summary><ol>${t.s.map(x => `<li>${tr(x)}</li>`).join('')}</ol>${t.show ? `<button class="btn" data-show="${t.show}">${tr('Show me')}</button>` : ''}</details>`).join('')}</div>`).join('')
-    : `<p class="empty">${tr('Nothing found. Try another word, like miles or report.')}</p>`;
+  if (!plain(q)) return (HOW ? `<p class="sect help-g">${tr('Watch how it works')}</p>${howList()}` : '') + [...new Set(TOPICS.map(t => t.g))].map(g => topicList(g, TOPICS.filter(t => t.g === g))).join('');
+  const a = askHelp(q), top = a.list.map(x => x.t);
+  if (!top.length) return `<p class="small help-none">${tr('Drove has no answer for that yet. Try it with other words. This is what people ask most:')}</p>` + topicList('Start here', ['How Drove works', 'Forgot to open Drove', 'Going to a different place today'].map(n => TOPICS.find(t => t.t === n)));
+  if (a.sure) return topicList('The answer', top.slice(0, 1), true) + (top.length > 1 ? topicList('Or did you mean', top.slice(1, 3)) : '');
+  return topicList(a.many ? 'Did you mean one of these?' : 'Pick one', top.slice(0, a.many ? 3 : 8));
 }
 function helpSheet() {
+  const stops = S.onboarded ? auto() : U.startStep !== 'manual';   // somebody who writes trips in by hand does not open Drove at every stop
+  if (stops) { parkRead('en'); parkRead('es'); }
   openSheet(`${head(tr('Help'), `<button class="tint" data-act="close">${tr('Close')}</button>`)}
+    <input class="field" id="help-q" type="search" enterkeyhint="search" placeholder="${tr('Ask in your own words')}" aria-label="${tr('Search help')}" autocomplete="off">
+    <div id="help-rest">${stops ? parkHelp() : ''}
     <button class="btn guide-big" data-act="guide">${tr('Guide me through Drove')}</button>
-    <input class="field" id="help-q" type="search" placeholder="${tr('Search help')}" autocomplete="off">
-    ${credit()}
+    ${credit()}</div>
     <div id="help-list">${helpList('')}</div>`, 'help');
 }
 
@@ -1047,6 +1211,7 @@ const GUIDES = {
     { sel: '#h-q', text: H.what === 'work' ? 'Have a fixed place of work? Type the address, with the city. If not, leave it empty.' : 'Type your home address, with the city.' },
     { sel: '[data-act=homefind]', text: H.what === 'work' ? 'Tap Find this address, then tap it in the list.' : 'Tap Find this address, then tap your address in the list.' },
     { sel: '[data-act=towork]', text: 'Tap Next.' },
+    { sel: '[data-act=topark]', text: 'Tap Next.' },
     { sel: '[data-act=begin]', text: U.startStep === 'auto' ? 'Tap Start. Your phone asks if Drove may see where you are. Tap Allow.' : 'Tap Start.' }],
   main: () => [
     { sel: '#logged', text: 'When you open Drove at a stop, this card shows the trip it just wrote down. Tap Undo if it was a mistake.' },
@@ -1098,7 +1263,7 @@ const GUIDES = {
   home: () => [
     { sel: '#h-q', text: 'Type your home address, with the city.', need: () => val('#h-q'), miss: 'Type your address, then tap Next.' },
     { sel: '[data-act=homefind]', text: 'Tap Find this address. Then tap your address in the list.' }],
-  help: () => [{ sel: '#help-q', text: 'Type a word, like miles or report, to find help.' }, { sel: '.topic', text: 'Tap a question to open it. Many have a Show me button that points at the real button.' }]
+  help: () => [{ sel: '#help-q', text: 'Type your question here, the way you would say it.' }, { sel: '.topic', text: 'Tap a question to open it. Many have a Show me button that points at the real button.' }]
 };
 function guide() {
   let mode = !$('#sheet-wrap').hidden ? sheetState.mode : (S.onboarded ? 'main' : 'start');
@@ -1294,7 +1459,9 @@ function pickPlace(tgt, pid) { if (tgt !== 'stop') dropMiles(); sheetState[tgt +
 
 const actions = {
   begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
-  startback: () => { U.startStep = null; U.homeStep = U.workStep = false; render(); },
+  topark: () => { U.parkStep = true; render(); scrollTo(0, 0); },
+  parkback: () => { U.parkStep = false; render(); scrollTo(0, 0); },
+  startback: () => { U.startStep = null; U.homeStep = U.workStep = U.parkStep = false; render(); },
   install: async () => { if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else toast(tr('Tap the three dots at the top right, then Install app.')); },
   copyaddr: el => { const u = location.origin + location.pathname.replace(/Drove\.html$/, ''); try { navigator.clipboard.writeText(u).then(() => el.textContent = tr('Copied. Now open Safari and paste.')); } catch (e) { el.textContent = u; } },
   langback: () => { S.langChosen = false; save(); render(); },
@@ -1464,6 +1631,7 @@ document.addEventListener('click', async e => {
   if (el.hasAttribute('data-pick-group')) return pickPlace(el.dataset.for, el.parentElement.querySelector('select').value);
   if (el.dataset.pickLang) { S.settings.lang = el.dataset.pickLang; S.langChosen = true; save(); render(); scrollTo(0, 0); return; }
   if (el.dataset.choose) { endTour(); U.startStep = el.dataset.choose; render(); scrollTo(0, 0); return; }
+  if (el.dataset.park) return parkSend(el.dataset.park);
   if (el.dataset.show) return showMe(el.dataset.show);
   if (el.dataset.edit) { endTour(); return editSheet(el.dataset.edit); }
   if (el.dataset.kind) { const t = S.trips.find(x => x.id === el.dataset.trip); if (t) { t.kind = el.dataset.kind; save(); render(); } return; }
@@ -1515,7 +1683,7 @@ document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#sheet') && $('#f-err') && !$('#f-err').hidden) setErr('');
   if (id_ === 'f-from' || id_ === 'f-to') dropMiles();
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') { const tgt = id_.slice(2); sheetState[tgt + 'Id'] = null; $('#ac-' + tgt).innerHTML = acHtml(suggest(e.target.value), tgt); }
-  if (id_ === 'help-q') $('#help-list').innerHTML = helpList(e.target.value);
+  if (id_ === 'help-q') { $('#help-list').innerHTML = helpList(e.target.value); $('#help-rest').hidden = !!plain(e.target.value); }
   if (id_ === 's-rate') sendSum();
 });
 document.addEventListener('toggle', e => {
@@ -1540,7 +1708,7 @@ document.addEventListener('focusout', e => {
   if (e.target === marked) marked = null;
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') setTimeout(() => { const tgt = id_.slice(2), box = $('#ac-' + tgt); if (box && !(document.activeElement && document.activeElement.closest('#ac-' + tgt))) box.innerHTML = ''; autoMiles(); }, 200);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Enter' && e.target.id === 'help-q') { e.target.blur(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
 $('#sheet-wrap').addEventListener('click', e => {
   if (e.target.id !== 'sheet-wrap') return;
   // a form with typing in it stays open: only Close or Save closes it, so nothing typed is lost
@@ -1562,5 +1730,5 @@ if (!DEMO && S.onboarded && auto()) checkIn(false).then(catchUp); else if (!DEMO
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // unfunded.ai counts openings: Drove asks for one empty address, and no place, trip or name is in it. A copy anywhere else counts nothing.
 try { if (!DEMO && self === top && /(^|\.)unfunded\.ai$/.test(location.hostname)) new Image().src = '/opened/drove'; } catch (e) {}
-window.__drove = { state: () => S, checkIn, ui: U, topics: TOPICS, guides: GUIDES, tr };
+window.__drove = { state: () => S, checkIn, ui: U, parkPicture, askHelp, topics: TOPICS, guides: GUIDES, tr };
 })();
