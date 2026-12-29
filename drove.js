@@ -229,7 +229,7 @@ async function checkIn(firstTime) {
   let p = nearest(here, Math.max(NEAR, Math.min(here.acc, ROUGH)));
   const last = S.last;
   const done = (kind, text, vars) => { save(); U.busy = false; status(kind, text, { vars }); };
-  if (p && last && last.placeId === p.id) { S.last.t = now.toISOString(); return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
+  if (p && last && last.placeId === p.id) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
   let created = false;
   if (!p) { p = newPlace(here); created = true; save(); }
   if (!p.addr) { status('wait', 'Finding the address…'); await fillAddress(p); }
@@ -239,9 +239,10 @@ async function checkIn(firstTime) {
     return;
   }
   const lp = place(last.placeId);
+  if (lp && lp.lat == null) await findPlace(lp);   // written in by hand and not looked up yet
   if (lp && lp.lat != null && metres(here, lp) < STILL && ymd(new Date(last.t)) === today) {
     if (created) S.places = S.places.filter(x => x.id !== p.id);
-    S.last.t = now.toISOString(); return done('same', 'You\'re still at {place}. Nothing new to log.', { place: pname(lp.id) });
+    S.last = { placeId: lp.id, t: now.toISOString() }; return done('same', 'You\'re still at {place}. Nothing new to log.', { place: pname(lp.id) });
   }
   let fromId = last.placeId;
   if (ymd(new Date(last.t)) < today && S.settings.homeId && place(S.settings.homeId)) fromId = S.settings.homeId;   // a new day starts at home
@@ -249,11 +250,29 @@ async function checkIn(firstTime) {
   status('wait', 'Working out the miles…');
   const m = await milesBetween(fromId, p.id);
   if (m != null && m < MIN_MILES) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Too short a drive to log.', { place: pname(p.id) }); }
-  const trip = { id: id(), date: today, time: hm(now), fromId, toId: p.id, miles: m, kind: null, why: '', auto: true };
+  const prev = dayTrips(today).pop(), at = toMin(hm(now)), ahead = prev ? toMin(prev.time) - at : -1, time = ahead >= 0 && ahead < 10 ? fromMin(toMin(prev.time) + 1) : hm(now);   // after a trip written in within the same minutes
+  const trip = { id: id(), date: today, time, fromId, toId: p.id, miles: m, kind: null, why: '', auto: true };
   S.trips.push(trip);
   const undo = { tripId: trip.id, last, placeId: created ? p.id : null };
   S.last = { placeId: p.id, t: now.toISOString() }; save();
   U.busy = false; status('logged', '', { tripId: trip.id, undo });
+}
+// A trip written in by hand can be ahead of the last place the phone saw (S.last): somebody forgot to open Drove there. Then the next stop starts where
+// that trip ended. Only for the newest trip of today, and only if there was time to drive it since the phone last looked (80 mph): a trip written in
+// at home in the evening is history, and the next drive still starts at home. gps: the last place the phone really saw, by: the trip that moved it.
+const sighting = () => !S.last ? null : S.last.by ? S.last.gps : { placeId: S.last.placeId, t: S.last.t };
+function handMoved(t, driven) {
+  const now = new Date(), gps = sighting();
+  if (t.date !== ymd(now) || dayTrips(t.date).pop() !== t || (S.last && S.last.placeId === t.toId && ymd(new Date(S.last.t)) === t.date)) return;
+  if (gps && now - new Date(gps.t) < driven * 45000) return;
+  S.last = { placeId: t.toId, t: now.toISOString(), by: t.id, gps };
+  const p = place(t.toId); if (p && p.lat == null) findPlace(p);
+}
+// the trip that moved it was taken out, or changed
+function handUndone() {
+  if (!S.last || !S.last.by) return;
+  const t = dayTrips(ymd(new Date())).pop();
+  if (t && !t.auto) S.last = Object.assign({}, S.last, { placeId: t.toId, by: t.id }); else S.last = S.last.gps;
 }
 function undoLast() {
   const st = U.status; if (!st || !st.undo) return;
@@ -397,7 +416,7 @@ function statusCard() {
   const st = U.status; if (!st) return '';
   if (st.kind === 'logged') {
     const t = S.trips.find(x => x.id === st.tripId); if (!t) return '';
-    return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p></div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
+    return `<div class="logged" id="logged"><span class="ck"></span><div><b>${tr('Logged just now')}</b><p>${esc(pname(t.toId))} · ${miles(t.miles)}</p>${t.miles == null && (place(t.fromId) || {}).lat == null ? `<p>${tr('Drove doesn\'t know how far that was. Press the trip here below and type the miles.')}</p>` : ''}</div><button class="tint" data-act="undo">${tr('Undo')}</button></div>`;
   }
   if (st.kind === 'wait') return `<div class="logged wait"><span class="ck"></span><div><b>${tr(st.text)}</b></div><span></span></div>`;
   if (st.kind === 'start') return `<div class="logged"><span class="ck"></span><div><b>${tr('You\'re all set')}</b><p>${esc(tr(st.text, st.vars))}. ${tr('Every time you park, open Drove.')}</p>${howLink('stops')}</div><span></span></div>`;
@@ -1334,6 +1353,7 @@ const actions = {
     const next = S.trips.filter(t => t.date === date && t.id !== nt.id && toMin(t.time) > toMin(time)).sort(byTime)[0];
     let fixed = '';
     if (!back && next && next.fromId === fromId && next.toId !== toId) { const nm = await milesBetween(toId, next.toId); if (nm != null) { next.fromId = toId; next.miles = nm; fixed = pname(toId); } }
+    handMoved(S.trips[S.trips.length - 1], m * (back ? 2 : 1));
     clearUndo(); jumpTo(date); save(); closeSheet(); render(); toast(fixed ? tr('Saved. The next trip now starts at {place}.', { place: fixed }) : tr(back ? 'Saved, there and back' : 'Trip saved'));
   },
   askback: () => { askBack(); },
@@ -1367,6 +1387,7 @@ const actions = {
     t.time = $('#f-time').value || t.time; t.date = nd;
     if (t.miles !== mi) S.pairs[pairKey(t.fromId, t.toId)] = mi;
     t.miles = mi; t.why = val('#f-why'); if (sheetState.kindSet) t.kind = sheetState.kind;
+    if (S.last && S.last.by === t.id) handUndone();
     clearUndo(); jumpTo(t.date); save(); closeSheet(); render(); toast(tr('Saved'));
   },
   async savemissed(el) {
@@ -1379,7 +1400,7 @@ const actions = {
     clearUndo(); save(); closeSheet(); render();
     toast(tr(all ? 'Split in two trips' : 'Split in two. Tap a trip to type its miles.'));
   },
-  deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); clearUndo(); save(); closeSheet(); render(); } },
+  deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); if (S.last && S.last.by === sheetState.tripId) handUndone(); clearUndo(); save(); closeSheet(); render(); } },
   async dosend(el) {
     if (sheetState.sending) return;
     const name = val('#s-name'), rate = val('#s-rate').replace(',', '.');

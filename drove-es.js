@@ -542,5 +542,6 @@ window.DROVE_ES = {
   "Not in the list? Type the address.": "¿No está en la lista? Escribe la dirección.",
   "Place of work saved": "Lugar de trabajo guardado",
   "Place of work taken out": "Lugar de trabajo quitado",
-  "Home to work and back counts as Personal": "De casa al trabajo y de regreso cuenta como Personal"
+  "Home to work and back counts as Personal": "De casa al trabajo y de regreso cuenta como Personal",
+  "Drove doesn't know how far that was. Press the trip here below and type the miles.": "Drove no sabe qué tan lejos fue. Toca el viaje aquí abajo y escribe las millas."
 };
