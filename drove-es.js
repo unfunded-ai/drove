@@ -1,6 +1,19 @@
 /* Drove · español centroamericano (tú, celular, carro, reporte). Same words as Paid where they overlap.
    To be read by native speakers before launch. Keys are the English text in drove.js. */
 window.DROVE_ES = {
+  "Discard the changes Drove could not save?": "¿Descartar los cambios que Drove no pudo guardar?",
+  "Some work trips have no mileage. Open those trips and enter the miles before sending this report.": "Faltan las millas de algunos viajes de trabajo. Abre esos viajes y escribe las millas antes de enviar el reporte.",
+
+  "Trips saved in this browser can be separate from those in your Home Screen icon. Keep a backup.": "Los viajes de este navegador pueden estar separados de los del ícono de inicio. Guarda una copia de seguridad.",
+  "Open drove.unfunded.ai, tap Get it now and follow the guide. Keep your old icon and save a backup first.": "Abre drove.unfunded.ai, toca Consíguela ahora y sigue los pasos. Conserva tu ícono anterior y guarda una copia de seguridad primero.",
+  "Open the new icon while online. If it is empty, choose Open a backup file there. The two copies do not sync.": "Abre el nuevo ícono con internet. Si no hay datos, elige Abrir copia de seguridad allí. Las dos copias no se sincronizan.",
+  "Your mileage book is stored on this device. Map requests can include the locations of your stops.": "Tu registro de millas se guarda en este dispositivo. Las consultas al mapa pueden incluir la ubicación de tus paradas.",
+  "For a report in another language, Drove sends just the Why notes to unfunded.ai for translation. Choose your app language to keep notes on the device.": "Al crear un reporte en otro idioma, Drove envía solo las notas de Motivo a unfunded.ai para traducirlas. Elige el idioma de la app para que las notas se queden en el dispositivo.",
+  "Send shares your Why notes with unfunded.ai for translation into English. Choose the app language to leave them untranslated.": "Al tocar Enviar, las notas de Motivo se envían a unfunded.ai para traducirlas al inglés. Elige el idioma de la app para dejarlas sin traducir.",
+  "Send shares your Why notes with unfunded.ai for translation into Spanish. Choose the app language to leave them untranslated.": "Al tocar Enviar, las notas de Motivo se envían a unfunded.ai para traducirlas al español. Elige el idioma de la app para dejarlas sin traducir.",
+  "Drove asks for your location when you open it. To work out road miles, it can send stop locations to a map service.": "Drove solicita tu ubicación al abrir la app. Para calcular las millas por carretera, puede enviar la ubicación de tus paradas a un servicio de mapas.",
+  "Your mileage book stays on this device. Map lookups can send the places you enter to a map service.": "El registro se guarda en este dispositivo. Las búsquedas pueden enviar los lugares que escribas a un servicio de mapas.",
+
   'How do you want to keep your miles?': '¿Cómo quieres llevar tus millas?',
   'At each stop': 'En cada parada',
   "Location is off for Drove, so nothing was logged. Tap the question mark, then Allow Drove to see where you are. Or tap Add a trip.": "La ubicación está apagada para Drove, así que no se anotó nada. Toca el signo de pregunta y luego Dale permiso a Drove para ver dónde estás. O toca Agregar un viaje.",

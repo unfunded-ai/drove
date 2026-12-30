@@ -1,6 +1,5 @@
 /* Drove · a mileage book that writes itself. Open it at a stop and the trip is logged.
-   Everything stays on this device (localStorage). Addresses and road miles come from the free
-   OpenStreetMap services; only map points are sent, nothing about the person.
+   The book is stored locally. Map requests can include locations. Translated reports send Why notes only.
    Languages: English and Central American Spanish (drove-es.js). Help, Show me tours and Guide me are below. */
 'use strict';
 (() => {
@@ -48,25 +47,54 @@ function demoState() {
 const fresh = () => ({ v: 1, onboarded: false,
   settings: { name: '', rate: '', homeId: null, workId: null, weekendPersonal: false, showTime: false, mode: 'auto', lang: (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en', reportLang: null },
   places: [], trips: [], last: null, pairs: {}, lastBackup: null, nudgeAfter: null });
-let S;
-try { S = Object.assign(fresh(), DEMO ? demoState() : JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { S = fresh(); }
+let S, stored = null, readable = true;
+try {
+  if (!DEMO) stored = localStorage.getItem(KEY);
+  const previous = DEMO ? demoState() : stored === null ? null : JSON.parse(stored);
+  if (stored !== null && (!previous || previous.v !== 1 || !Array.isArray(previous.places) || !Array.isArray(previous.trips))) throw Error('unreadable');
+  S = Object.assign(fresh(), previous || {});
+} catch (e) { S = fresh(); readable = false; }
+S.settings = Object.assign(fresh().settings, S.settings || {});
+const migrate = !DEMO && S.onboarded && (!S.allWork || !S.reportEnglish);
 // 20 Dec 2026: people on call drive on weekends too, so every trip now starts as Work. Switched once for those who set up before.
-if (!DEMO && !S.allWork) { S.settings.weekendPersonal = false; S.allWork = true; if (S.onboarded) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+if (!DEMO && !S.allWork) { S.settings.weekendPersonal = false; S.allWork = true; }
 // 27 Dec 2026: the report goes to the office, so it is in English unless the person picks Español on the Send report sheet.
 // Before, it followed the app's language without anyone choosing that. Switched once for those who set up before.
-if (!DEMO && !S.reportEnglish) { S.settings = Object.assign({}, S.settings, { reportLang: 'en' }); S.reportEnglish = true; if (S.onboarded) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-S.settings = Object.assign(fresh().settings, S.settings || {});
+if (!DEMO && !S.reportEnglish) { S.settings = Object.assign({}, S.settings, { reportLang: 'en' }); S.reportEnglish = true; }
+let committed = JSON.stringify(S);
 const U = { startStep: null, status: null, weekOffset: 0, lastCheck: 0, busy: false };
 const auto = () => S.settings.mode !== 'manual';
-// on a phone, Drove belongs on the Home Screen: the browser keeps its own separate copy of the trips
+// Keep browser use separate from installing. Only the dedicated Get page asks to install.
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const onPhone = () => /iPhone|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const needInstall = () => !DEMO && !S.onboarded && onPhone() && !standalone();
-let installPrompt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
-addEventListener('appinstalled', () => toast(tr('Drove is on your Home Screen. Open it from there.')));
+addEventListener('beforeinstallprompt', e => e.preventDefault());
 function clearUndo() { if (U.status && U.status.kind === 'logged') U.status = null; }
-function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast(tr('Drove could not save. Is this phone full?')); } }
+// Never let an old tab or unreadable storage replace the last good book.
+// Roll back the in-memory changes too, so a retry cannot duplicate a trip.
+let failedEdit = false;
+function save() {
+  if (DEMO) return true;
+  let conflict = false;
+  try {
+    const next = JSON.stringify(S);
+    if (!readable || localStorage.getItem(KEY) !== stored) { conflict = true; throw Error('changed'); }
+    localStorage.setItem(KEY, next);
+    if (localStorage.getItem(KEY) !== next) { conflict = true; throw Error('changed'); }
+    stored = committed = next;
+    return true;
+  } catch (e) {
+    S = JSON.parse(committed);
+    const msg = !readable
+      ? (es() ? 'No se pudieron leer los datos. Vuelve a abrir Drove.' : 'Could not read your records. Reopen Drove.')
+      : conflict ? (es() ? 'Otra ventana cambió los datos. Vuelve a abrir Drove.' : 'Another window changed your records. Reopen Drove.')
+      : tr('Drove could not save. Is this phone full?');
+    if (sheetState.mode) { failedEdit = true; setErr(msg); }
+    toast(msg);
+    return false;
+  }
+}
+addEventListener('beforeunload', e => {
+  if (failedEdit) { e.preventDefault(); e.returnValue = true; }
+});
 
 /* ---------- words ---------- */
 const ES = window.DROVE_ES || {};
@@ -166,18 +194,18 @@ async function roadMiles(a, b) {
   } catch (e) { return null; }
 }
 async function milesBetween(fromId, toId) {
-  const k = pairKey(fromId, toId);
+  const book = S, k = pairKey(fromId, toId);
   if (S.pairs[k] != null) return S.pairs[k];
   const a = place(fromId), b = place(toId);
   if (!a || !b || a.lat == null || b.lat == null) return null;
   const m = await roadMiles(a, b);
-  if (m != null) { S.pairs[k] = m; save(); }
+  if (m != null && S === book) S.pairs[k] = m;
   return m;
 }
 async function fillAddress(p) {
   if (p.addr || p.lat == null) return;
   const r = await lookUp(p.lat, p.lon);
-  if (r) { Object.assign(p, { addr: r.addr, street: r.street, number: r.number, city: r.city }); if (!p.name && r.label) p.name = r.label; save(); }
+  if (r) { Object.assign(p, { addr: r.addr, street: r.street, number: r.number, city: r.city }); if (!p.name && r.label) p.name = r.label; }
 }
 async function findPlace(p) {
   // a typed name or address: search OpenStreetMap near where this person usually drives
@@ -187,15 +215,16 @@ async function findPlace(p) {
   if (ref && ref.lat != null) box = `&viewbox=${(ref.lon - .6).toFixed(3)},${(ref.lat + .45).toFixed(3)},${(ref.lon + .6).toFixed(3)},${(ref.lat - .45).toFixed(3)}&bounded=1`;
   try {
     const j = await getJSON(`${GEO_URL}search?format=jsonv2&limit=1&addressdetails=1&q=${encodeURIComponent(p.name)}${box}`);
-    if (j && j[0]) { p.lat = +j[0].lat; p.lon = +j[0].lon; Object.assign(p, fromAddress(j[0].address || {}, j[0])); save(); }
+    if (j && j[0]) { p.lat = +j[0].lat; p.lon = +j[0].lon; Object.assign(p, fromAddress(j[0].address || {}, j[0])); }
   } catch (e) {}
 }
 async function catchUp() {
+  const book = S;
   let changed = false;
   for (const p of S.places) if (!p.addr && p.lat != null) { await fillAddress(p); changed = true; }
   // miles still missing because the map did not answer: worked out the next time Drove is opened
   for (const t of S.trips) if (t.miles == null) { await findPlace(place(t.fromId)); await findPlace(place(t.toId)); const m = await milesBetween(t.fromId, t.toId); if (m != null) { t.miles = m; changed = true; } }
-  if (changed) { save(); render(); }
+  if (changed && S === book && !sheetState.mode && save()) render();
 }
 
 /* ---------- location: opening Drove is the log ---------- */
@@ -216,7 +245,9 @@ const status = (kind, text, extra) => { U.status = Object.assign({ kind, text },
 
 async function checkIn(firstTime) {
   if (U.busy) return;
+  const book = S;
   U.busy = true; U.lastCheck = Date.now();
+  const stale = () => { if (S === book) return false; U.busy = false; return true; };
   status('wait', 'Finding where you are…');
   let here;
   try { here = await where(); }
@@ -225,25 +256,31 @@ async function checkIn(firstTime) {
     return status('off', e && e.code === 1 ? 'Location is off for Drove, so nothing was logged. Tap the question mark, then Allow Drove to see where you are. Or tap Add a trip.'
       : 'Drove could not find where you are right now, so nothing was logged. Try again outside, or write the trip in.');
   }
+  if (stale()) return;
   if (here.acc > ROUGH) { U.busy = false; U.lastCheck = 0; return status('off', 'Drove can\'t get a clear location here, so nothing was logged. Step outside and open Drove again, or tap Add a trip.'); }
   const now = new Date(), today = ymd(now);
   let p = nearest(here, Math.max(NEAR, Math.min(here.acc, ROUGH)));
   const last = S.last;
-  const done = (kind, text, vars) => { save(); U.busy = false; status(kind, text, { vars }); };
+  const done = (kind, text, vars) => {
+    U.busy = false;
+    if (!save()) { U.lastCheck = 0; return status('off', 'Drove could not save. Is this phone full?'); }
+    status(kind, text, { vars });
+  };
   // The same place as last time, but on another day: they slept at home and drove here again, so the day starts from home (below). Only after ten hours
   // and with nothing written down today: somebody who works through the night, or looks once more after midnight, has not driven.
   const backAgain = p && last && p.id !== S.settings.homeId && place(S.settings.homeId) && ymd(new Date(last.t)) < today && now - new Date(last.t) >= NIGHT_MS && !dayTrips(today).length;
   if (p && last && last.placeId === p.id && !backAgain) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
   let created = false;
-  if (!p) { p = newPlace(here); created = true; save(); }
+  if (!p) { p = newPlace(here); created = true; }
   if (!p.addr) { status('wait', 'Finding the address…'); await fillAddress(p); }
+  if (stale()) return;
   if (!last || firstTime) {
-    S.last = { placeId: p.id, t: now.toISOString() }; save(); U.busy = false;
-    status('start', 'Starting point: {place}', { vars: { place: pname(p.id) } });
-    return;
+    S.last = { placeId: p.id, t: now.toISOString() };
+    return done('start', 'Starting point: {place}', { place: pname(p.id) });
   }
   const lp = place(last.placeId);
   if (lp && lp.lat == null) await findPlace(lp);   // written in by hand and not looked up yet
+  if (stale()) return;
   if (lp && lp.lat != null && metres(here, lp) < STILL && ymd(new Date(last.t)) === today) {
     if (created) S.places = S.places.filter(x => x.id !== p.id);
     S.last = { placeId: lp.id, t: now.toISOString() }; return done('same', 'You\'re still at {place}. Nothing new to log.', { place: pname(lp.id) });
@@ -253,13 +290,16 @@ async function checkIn(firstTime) {
   if (fromId === p.id) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Nothing new to log.', { place: pname(p.id) }); }
   status('wait', 'Working out the miles…');
   const m = await milesBetween(fromId, p.id);
+  if (stale()) return;
   if (m != null && m < MIN_MILES) { S.last = { placeId: p.id, t: now.toISOString() }; return done('same', 'You\'re at {place}. Too short a drive to log.', { place: pname(p.id) }); }
   const prev = dayTrips(today).pop(), at = toMin(hm(now)), ahead = prev ? toMin(prev.time) - at : -1, time = ahead >= 0 && ahead < 10 ? fromMin(toMin(prev.time) + 1) : hm(now);   // after a trip written in within the same minutes
   const trip = { id: id(), date: today, time, fromId, toId: p.id, miles: m, kind: null, why: '', auto: true };
   S.trips.push(trip);
   const undo = { tripId: trip.id, last, placeId: created ? p.id : null };
-  S.last = { placeId: p.id, t: now.toISOString() }; save();
-  U.busy = false; status('logged', '', { tripId: trip.id, undo });
+  S.last = { placeId: p.id, t: now.toISOString() };
+  U.busy = false;
+  if (!save()) { U.lastCheck = 0; return status('off', 'Drove could not save. Is this phone full?'); }
+  status('logged', '', { tripId: trip.id, undo });
 }
 // A trip written in by hand can be ahead of the last place the phone saw (S.last): somebody forgot to open Drove there. Then the next stop starts where
 // that trip ended. Only for the newest trip of today, and only if there was time to drive it since the phone last looked (80 mph): a trip written in
@@ -284,7 +324,8 @@ function undoLast() {
   S.last = st.undo.last;
   if (st.undo.placeId && !S.trips.some(t => t.fromId === st.undo.placeId || t.toId === st.undo.placeId) && S.settings.homeId !== st.undo.placeId && S.settings.workId !== st.undo.placeId)
     S.places = S.places.filter(p => p.id !== st.undo.placeId);
-  U.lastCheck = 0; save(); status('undone', 'Taken out. Want it back? Close Drove and open it again. Or just drive on.');
+  if (!save()) return;
+  U.lastCheck = 0; status('undone', 'Taken out. Want it back? Close Drove and open it again. Or just drive on.');
 }
 
 /* ---------- weeks ---------- */
@@ -474,45 +515,6 @@ function renderStart() {
     </section>`;
     return;
   }
-  if (needInstall()) {
-    // opened in the browser on a phone: first put Drove on the Home Screen, or trips would be kept in the browser instead
-    const ua = navigator.userAgent, android = /Android/.test(ua);
-    const ios = /CriOS/.test(ua) ? 'chrome' : /FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA\/|Instagram|FBAN|FBAV/.test(ua) ? 'other' : 'safari';
-    const IC = {
-      dots: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="18" cy="12" r="1.9" fill="currentColor"/></svg>',
-      share: '<svg viewBox="0 0 24 24"><path d="M12 3v11M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17.5 10H16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-      plus: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-      safari: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg>',
-      app: '<img src="drove-icon.svg" alt="">' };
-    const li = (ic, text) => `<li><span class="inst-ic">${IC[ic]}</span><span>${text}</span></li>`;
-    const steps = android ? `
-        ${li('plus', tr('Tap <b>Install Drove</b> below, then <b>Install</b>.'))}
-        ${li('dots', tr('No button? Tap the <b>three dots</b> at the top right of Chrome, then <b>Install app</b> or <b>Add to Home screen</b>.'))}
-        ${li('app', tr('Open Drove from its new icon on your Home Screen.'))}`
-      : ios === 'chrome' ? `
-        ${li('share', tr('Tap <b>Share</b>, the square with the arrow, at the right end of the address bar.'))}
-        ${li('plus', tr('Scroll down a little. Tap <b>Add to Home Screen</b>.'))}
-        ${li('app', tr('Tap <b>Add</b>. Then open Drove from its new icon on your Home Screen.'))}`
-      : ios === 'other' ? `
-        ${li('safari', tr('Open this page in <b>Safari</b>. Tap Copy the address, open Safari and paste it at the top.'))}
-        ${li('share', tr('In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>, then <b>Add</b>.'))}
-        ${li('app', tr('Open Drove from its new icon on your Home Screen.'))}`
-      : `
-        ${li('dots', tr('Tap the <b>three dots</b> next to the address, at the bottom of the screen. No dots? Skip to the next step.'))}
-        ${li('share', tr('Tap <b>Share</b>, the square with the arrow.'))}
-        ${li('plus', tr('Scroll down a little. Tap <b>Add to Home Screen</b>. Leave <b>Open as Web App</b> on.'))}
-        ${li('app', tr('Tap <b>Add</b>. Then open Drove from its new icon on your Home Screen.'))}`;
-    app.innerHTML = `<section class="col">
-      <button class="tint back" data-act="langback">${tr('Language')}</button>
-      <h1 class="big">${tr('Put Drove on your Home Screen')}</h1>
-      <p class="lead2">${tr('Then Drove is an app with its own icon, and your trips are kept safe inside it. It takes ten seconds.')}</p>
-      <ol class="inst" id="inst">${steps}</ol>
-      ${android ? `<button class="btn start" data-act="install">${tr('Install Drove')}</button>` : ''}
-      ${ios === 'other' && !android ? `<button class="btn" data-act="copyaddr">${tr('Copy the address')}</button>` : ''}
-      <div class="card inst-last"><b>${tr('Then close this browser.')}</b><p class="small">${tr('From now on, always open Drove from its icon on your Home Screen. This page in the browser is not the app: trips saved here stay here.')}</p></div>
-    </section>`;
-    return;
-  }
   if (!U.startStep) {
     // the first question: at each stop (recommended since 27 Dec 2026, now that a moving picture explains it) or by hand
     app.innerHTML = `<section class="col">
@@ -523,7 +525,7 @@ function renderStart() {
         <button class="choice" data-choose="auto"><div class="pic">${PIC.open}</div><div><b>${tr('At each stop')}</b><span class="rec">${tr('(Recommended)')}</span><p>${tr('Every time you park, open Drove. It saves the trip by itself. Forgot one? You can add it later.')}</p></div><span class="chev"></span></button>
         <button class="choice" data-choose="manual"><div class="pic">${PIC.write}</div><div><b>${tr('I\'ll write them in myself')}</b><p>${tr('Type each trip when it suits you. Drove finds the miles.')}</p></div><span class="chev"></span></button>
       </div>
-      <p class="small" style="padding:0 6px">${tr('You can change this later in Settings.')}</p>
+      <p class="small" style="padding:0 6px">${!DEMO && !standalone() ? tr('Trips saved in this browser can be separate from those in your Home Screen icon. Keep a backup.') : tr('You can change this later in Settings.')}</p>
     </section>`;
     return;
   }
@@ -566,7 +568,7 @@ function renderStart() {
     <button class="tint back" data-act="startback">${tr('Back')}</button>
     <h1 class="big">${tr(isAuto ? 'At each stop' : 'I\'ll write them in myself')}</h1>
     ${howCard(isAuto ? 'stops' : 'byhand', true)}
-    <p class="small" style="padding:0 6px">${tr(isAuto ? 'Drove asks once to see where you are. It looks only when you open it, and everything stays on your phone.' : 'Everything stays on your phone.')}</p>
+    <p class="small" style="padding:0 6px">${tr(isAuto ? 'Drove asks for your location when you open it. To work out road miles, it can send stop locations to a map service.' : 'Your mileage book stays on this device. Map lookups can send the places you enter to a map service.')}</p>
     <div class="dock"><div><button class="btn start" data-act="tohome">${tr('Next')}</button></div></div>
   </section>`;
 }
@@ -600,13 +602,17 @@ function openSheet(html, mode) {
   $('#sheet').innerHTML = html; $('#sheet').dataset.mode = mode || ''; $('#sheet-wrap').hidden = false; $('#sheet').scrollTop = 0;
   const f = $('#sheet input.field:not([type=date]):not([type=time])'); if (f && matchMedia('(min-width:700px) and (pointer:fine)').matches) f.focus();
 }
-function closeSheet() { endTour(); $('#sheet-wrap').hidden = true; $('#sheet').innerHTML = ''; sheetState.mode = null; }
+function dismissSheet() {
+  if (failedEdit && !confirm(tr('Discard the changes Drove could not save?'))) return;
+  closeSheet();
+}
+function closeSheet() { failedEdit = false; endTour(); $('#sheet-wrap').hidden = true; $('#sheet').innerHTML = ''; sheetState.mode = null; }
 // Settings: what is typed is kept as soon as it is typed, so tapping Español, Backup or Change the address never loses it
 function keepSettings() {
-  if (sheetState.mode !== 'settings' || !$('#st-name')) return;
+  if (sheetState.mode !== 'settings' || !$('#st-name')) return true;
   const rate = val('#st-rate').replace(',', '.');
   S.settings.name = val('#st-name'); if (!rate || parseFloat(rate) > 0) S.settings.rate = rate;
-  S.settings.weekendPersonal = $('#st-weekend').checked; S.settings.showTime = $('#st-time').checked; save();
+  S.settings.weekendPersonal = $('#st-weekend').checked; S.settings.showTime = $('#st-time').checked; return save();
 }
 const head = (title, right) => `<div class="sheet-head"><h2>${title}</h2>${right === undefined ? `<span class="head-actions"><button class="guide" data-act="guide">${tr('Guide me')}</button><button class="tint" data-act="close">${tr('Close')}</button></span>` : right}</div>`;
 const seg = (attr, on, a, b) => `<div class="seg wide" role="group"><button ${attr}="${a[0]}" aria-pressed="${on === a[0]}">${a[1]}</button><button ${attr}="${b[0]}" aria-pressed="${on === b[0]}">${b[1]}</button></div>`;
@@ -656,11 +662,11 @@ function addressPlace(hit) {
   if (!p) { p = { id: id(), lat: hit.lat ?? null, lon: hit.lon ?? null, name: '', addr: hit.addr, street: hit.street || '', number: hit.number || '', city: hit.city || '' }; S.places.push(p); }
   return p;
 }
-function setHome(hit) { const p = addressPlace(hit); if (S.settings.homeId !== p.id) keepOldDrives(p.id, S.settings.workId); S.settings.homeId = p.id; H.q = ''; H.hits = null; save(); }
+function setHome(hit) { const p = addressPlace(hit); if (S.settings.homeId !== p.id) keepOldDrives(p.id, S.settings.workId); S.settings.homeId = p.id; if (!save()) return false; H.q = ''; H.hits = null; return true; }
 function setWork(pid) {
   if (samePlace(pid, S.settings.homeId)) { setErr(tr('That is your home address.')); return false; }
   if (S.settings.workId !== pid) keepOldDrives(S.settings.homeId, pid);
-  S.settings.workId = pid; H.q = ''; H.hits = null; save(); return true;
+  S.settings.workId = pid; if (!save()) return false; H.q = ''; H.hits = null; return true;
 }
 function homeSheet() {
   H.q = ''; H.hits = null; H.what = 'home';
@@ -780,9 +786,15 @@ function askWhen(toId, { c, after }) {
 }
 function askBack() { const q = $('#ask'); if (q) q.remove(); return !!q; }
 // One trip becomes two, with the stop in between. Both miles are worked out first, then the trip is changed.
-async function splitTrip(t, bId, more = {}) {
+async function splitTrip(el, t, bId, more = {}) {
+  const book = S;
+  const active = () => el.isConnected && S === book && S.trips.includes(t) && !!place(bId);
   await findPlace(place(bId));
-  const a = await milesBetween(t.fromId, bId), b = await milesBetween(bId, t.toId);
+  if (!active()) return null;
+  const a = await milesBetween(t.fromId, bId);
+  if (!active()) return null;
+  const b = await milesBetween(bId, t.toId);
+  if (!active()) return null;
   const prev = dayTrips(t.date).filter(x => x.id !== t.id && toMin(x.time) < toMin(t.time)).pop();
   const start = prev ? toMin(prev.time) : toMin(t.time) - 60, at = more.time && toMin(more.time) > start && toMin(more.time) < toMin(t.time) ? more.time : fromMin((start + toMin(t.time)) / 2);
   S.trips.push({ id: id(), date: t.date, time: at, fromId: t.fromId, toId: bId, miles: a, kind: more.kind || t.kind, why: more.why || '', auto: false });
@@ -811,6 +823,8 @@ function periodRange(p) {
   return [ymd(a), ymd(b)];
 }
 const rangeTrips = (from, to) => S.trips.filter(t => t.date >= from && t.date <= to && isWork(t)).sort(byTime);
+const mileageMissing = t => !Number.isFinite(t.miles) || t.miles <= 0;
+const mileageWarning = () => tr('Some work trips have no mileage. Open those trips and enter the miles before sending this report.');
 function sendSum() {
   const from = sheetState.from, to = sheetState.to, wk = rangeTrips(from, to);
   const r = parseFloat(val('#s-rate').replace(',', '.'));
@@ -818,7 +832,9 @@ function sendSum() {
   const a = parseYmd(from), b = parseYmd(to);
   const box = $('#s-sum'); if (!box) return;
   box.innerHTML = `<div class="row"><span>${tr('Dates')}</span><b>${rangeText(a, b)}, ${b.getFullYear()}</b></div><div class="row"><span>${tr('Work trips')}</span><b>${wk.length}</b></div><div class="row"><span>${tr('Miles')}</span><b>${miles(m)}</b></div><div class="row"><span>${tr('Total')}</span><b id="s-total">${money(v)}</b></div>`;
-  const send = $('[data-act=dosend]'); if (send) send.disabled = !wk.length;
+  const incomplete = wk.some(mileageMissing);
+  if (incomplete) box.innerHTML = '<p class="note-bad" role="alert">' + esc(mileageWarning()) + '</p>';
+  const send = $('[data-act=dosend]'); if (send) send.disabled = !wk.length || incomplete || !!sheetState.sending;
   const none = $('#s-none'); if (none) none.hidden = !!wk.length;
 }
 function sendSheet() {
@@ -847,7 +863,7 @@ function sendSheet() {
 // (27 Dec 2026) said on the Send report sheet only when the report is in another language than the app: that is the only time the notes are sent off
 function whyNote() {
   const r = S.settings.reportLang === 'es' ? 'es' : 'en', a = S.settings.lang === 'es' ? 'es' : 'en';
-  return { show: !DEMO && r !== a, text: tr(r === 'en' ? 'What you typed under Why is translated into English for this report. Only those words go to unfunded.ai for that. Nothing is kept.' : 'What you typed under Why is translated into Spanish for this report. Only those words go to unfunded.ai for that. Nothing is kept.') };
+  return { show: !DEMO && r !== a, text: tr(r === 'en' ? 'Send shares your Why notes with unfunded.ai for translation into English. Choose the app language to leave them untranslated.' : 'Send shares your Why notes with unfunded.ai for translation into Spanish. Choose the app language to leave them untranslated.') };
 }
 function settingsSheet() {
   const home = S.settings.homeId && place(S.settings.homeId), work = S.settings.workId && place(S.settings.workId);
@@ -909,10 +925,10 @@ const TOPICS = [
     'By hand: tap Add a trip and type where you went. Drove finds the miles.',
     'Change it any time: open Settings and pick By hand or At each stop under Trips are saved.'], show: 'mode' },
   { g: 'Start here', t: 'Put Drove on your Home Screen', k: 'install home screen icon add app iphone android safari chrome instalar icono pantalla @install find download app store where lost icon descargar bajar encontrar', s: [
-    'iPhone or iPad: tap Share. In Safari, look at the bottom or under More. In Chrome, look at the top next to the address. In other browsers, open the menu.',
+    'Open drove.unfunded.ai, tap Get it now and follow the guide. Keep your old icon and save a backup first.',
     'Tap Add to Home Screen, turn on Open as Web App if you see it, then tap Add.',
     'Android: tap the menu (three dots) and choose Install app or Add to Home screen.',
-    'From now on, open Drove from its icon. Everything is saved inside that icon.'] },
+    'Open the new icon while online. If it is empty, choose Open a backup file there. The two copies do not sync.'] },
   { g: 'Start here', t: 'Allow Drove to see where you are', k: 'location permission allow gps where denied not allowed ubicacion permiso @gps turn on off ask says cannot find activar permitir', s: [
     'The first time, your phone asks if Drove may use your location. Tap Allow.',
     'iPhone: if you tapped Don\'t Allow, open Settings, then Privacy & Security, then Location Services. Turn it on, and allow it While Using for the browser you used to add Drove (Safari Websites or Chrome).',
@@ -1006,8 +1022,8 @@ const TOPICS = [
   { g: 'Your data', t: 'What Drove sends', k: 'privacy data map openstreetmap send track privacidad @privacy boss see watch spy follow know where am safe secret jefe ver espiar seguir saber donde seguro', s: [
     'Drove looks at where you are only when you open it.',
     'To find addresses and road miles, it asks the free OpenStreetMap service. It sends the map points and the places you type, never your name.',
-    'Your trips and reports never leave your phone unless you send them.',
-    'If you send a report in a different language than you use Drove in, only the words you typed under Why go to unfunded.ai, to be translated. Nothing is kept.',
+    'Your mileage book is stored on this device. Map requests can include the locations of your stops.',
+    'For a report in another language, Drove sends just the Why notes to unfunded.ai for translation. Choose your app language to keep notes on the device.',
     'Addresses and miles © OpenStreetMap contributors.'] },
   { g: 'Your data', t: 'Español', k: 'spanish espanol idioma language @lang english ingles change translate cambiar traducir', s: [
     'Open Settings and choose Español under Language.',
@@ -1304,6 +1320,7 @@ function showMe(what) {
    Before a file is opened, every trip and place is checked: ids are plain letters and numbers, dates are dates,
    times are times, miles are numbers. Anything else in a tampered file is dropped, so it can never reach the screen as code. */
 function checkedBackup(d) {
+  if (!d || d.v !== 1 || !Array.isArray(d.trips) || !Array.isArray(d.places)) throw Error('Unsupported mileage book');
   const isId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v);
   const text = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
   const numOrNull = v => { const n = typeof v === 'number' ? v : parseFloat(v); return Number.isFinite(n) ? n : null; };
@@ -1312,6 +1329,13 @@ function checkedBackup(d) {
     name: text(p.name, 120), addr: text(p.addr, 200), street: text(p.street, 120), number: text(String(p.number ?? ''), 20), city: text(p.city, 80),
     lat: numOrNull(p.lat), lon: numOrNull(p.lon) }));
   const known = new Set(out.places.map(p => p.id));
+  if (known.size !== d.places.length) throw Error('Missing or duplicate places');
+  const trips = new Set();
+  for (const t of d.trips) {
+    if (!t || !isId(t.id) || trips.has(t.id) || !known.has(t.fromId) || !known.has(t.toId)) throw Error('Missing or duplicate trip data');
+    if (t.miles != null && (!Number.isFinite(t.miles) || t.miles < 0)) throw Error('Invalid distance');
+    trips.add(t.id);
+  }
   out.trips = d.trips.filter(t => t && isId(t.id) && /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') && isId(t.fromId) && isId(t.toId)).map(t => Object.assign({}, t, {
     time: /^\d{2}:\d{2}$/.test(t.time || '') ? t.time : '', miles: numOrNull(t.miles), why: text(t.why, 200) }));
   out.pairs = {};
@@ -1420,7 +1444,7 @@ async function shareFile(blob, filename) {
 
 /* ---------- saving forms ---------- */
 function setErr(msg) { const e = $('#f-err'); if (!e) return; e.textContent = msg; e.hidden = !msg; }
-function parseMiles(v) { v = String(v).trim().replace(',', '.').replace(/\s*(mi|miles?|millas?)\.?$/i, ''); if (!v) return null; if (!/^\d*\.?\d+$/.test(v)) return NaN; const n = parseFloat(v); return n > 0 && n < 2000 ? Math.round(n * 10) / 10 : NaN; }
+function parseMiles(v) { v = String(v).trim().replace(',', '.').replace(/\s*(mi|miles?|millas?)\.?$/i, ''); if (!v) return null; if (!/^\d*\.?\d+$/.test(v)) return NaN; const n = parseFloat(v); const rounded = Math.round(n * 10) / 10; return rounded > 0 && rounded < 2000 ? rounded : NaN; }
 function resolvePlace(text, chosenId) {
   text = text.trim(); if (!text) return null;
   if (chosenId && pname(chosenId).toLowerCase() === text.toLowerCase()) return chosenId;
@@ -1462,25 +1486,23 @@ function dropMiles() { const m = $('#f-miles'); if (m && sheetState.autoMi != nu
 function pickPlace(tgt, pid) { if (tgt !== 'stop') dropMiles(); sheetState[tgt + 'Id'] = pid; const f = $('#f-' + tgt); if (f) f.value = pname(pid); const box = $('#ac-' + tgt); if (box) box.innerHTML = ''; autoMiles(); }
 
 const actions = {
-  begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; save(); render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
+  begin: () => { S.settings.mode = U.startStep === 'manual' ? 'manual' : 'auto'; S.onboarded = true; if (!save()) return; render(); scrollTo(0, 0); if (auto()) checkIn(true); else status('off', 'Tap Add a trip after each job, or at the end of the day.', { how: 'byhand' }); },
   topark: () => { U.parkStep = true; render(); scrollTo(0, 0); },
   parkback: () => { U.parkStep = false; render(); scrollTo(0, 0); },
   startback: () => { U.startStep = null; U.homeStep = U.workStep = U.parkStep = false; render(); },
-  install: async () => { if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else toast(tr('Tap the three dots at the top right, then Install app.')); },
-  copyaddr: el => { const u = location.origin + location.pathname.replace(/Drove\.html$/, ''); try { navigator.clipboard.writeText(u).then(() => el.textContent = tr('Copied. Now open Safari and paste.')); } catch (e) { el.textContent = u; } },
-  langback: () => { S.langChosen = false; save(); render(); },
-  close: closeSheet,
+  langback: () => { S.langChosen = false; if (!save()) return; render(); },
+  close: dismissSheet,
   how: el => howOpen(el.dataset.how, 'picture'),
   howsteps: el => howOpen(el.dataset.how, 'steps'),
   howclose: () => howClose(),
   tohome: () => { U.homeStep = true; H.q = ''; H.hits = null; H.what = 'home'; render(); scrollTo(0, 0); },
   towork: () => { U.workStep = true; H.q = ''; H.hits = null; H.what = 'work'; H.list = false; render(); scrollTo(0, 0); },
   workback: () => { U.workStep = false; H.q = ''; H.hits = null; H.what = 'home'; render(); scrollTo(0, 0); },
-  workchange: () => { S.settings.workId = null; save(); render(); },
+  workchange: () => { S.settings.workId = null; if (!save()) return; render(); },
   workedit: workSheet,
-  workoff: () => { S.settings.workId = null; save(); closeSheet(); render(); toast(tr('Place of work taken out')); },
+  workoff: () => { S.settings.workId = null; if (!save()) return; closeSheet(); render(); toast(tr('Place of work taken out')); },
   homeback: () => { U.homeStep = false; render(); scrollTo(0, 0); },
-  homechange: () => { S.settings.homeId = null; save(); render(); },
+  homechange: () => { S.settings.homeId = null; if (!save()) return; render(); },
   homefind: homeFind,
   homeedit: homeSheet,
   undo: undoLast,
@@ -1492,7 +1514,7 @@ const actions = {
   help: helpSheet,
   guide,
   missed: () => missedSheet(sheetState.tripId),
-  nudgelater: () => { S.nudgeAfter = Date.now() + 7 * DAY_MS; save(); render(); },
+  nudgelater: () => { S.nudgeAfter = Date.now() + 7 * DAY_MS; if (!save()) return; render(); },
   map: () => {
     const f = val('#f-from'), t = val('#f-to');
     const loc = (txt, pid) => { const p = pid && place(pid); return p && p.lat != null ? p.lat + ',' + p.lon : txt; };
@@ -1500,6 +1522,7 @@ const actions = {
     window.open('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + encodeURIComponent(loc(f, sheetState.fromId)) + '&destination=' + encodeURIComponent(loc(t, sheetState.toId)), '_blank', 'noopener');
   },
   async saveadd(el) {
+    const book = S;
     const date = $('#f-date').value || ymd(new Date());
     if (date > ymd(new Date())) return setErr(tr('That day hasn\'t come yet. Pick today or an earlier day.'));
     const from = $('#f-from').value, to = $('#f-to').value, mi = parseMiles($('#f-miles').value);
@@ -1512,20 +1535,28 @@ const actions = {
     if (doubt) { setErr(''); return askWhen(toId, doubt); }
     let m = mi;
     if (m == null) { el.disabled = true; el.textContent = tr('Working out the miles…'); await findPlace(place(fromId)); await findPlace(place(toId)); m = await milesBetween(fromId, toId); el.disabled = false; el.textContent = tr('Save'); }
+    if (!el.isConnected || book !== S) return;
     if (m == null) return setErr(tr(navigator.onLine === false ? 'No internet right now, so Drove can\'t work out the miles. Type the miles yourself, or save the trip when you are back online.' : (mapSilent ? 'The free map did not answer just now. Type the miles yourself, or tap Check the miles on a map.' : 'Drove couldn\'t find one of these places on the map. Type the miles, or tap Check the miles on a map.')));
     if (mi != null) S.pairs[pairKey(fromId, toId)] = mi;
     const time = (sheetState.timeSet && $('#f-time').value) || placeTime(date, fromId, toId);   // a time the person set wins; otherwise the trip's place in the day
     const nt = { id: id(), date, time, fromId, toId, miles: m, kind: sheetState.kindSet ? sheetState.kind : null, why: val('#f-why'), auto: false };
-    S.trips.push(nt);
     // And back: the same drive the other way, right after this one, with the same miles
     const back = !!($('#f-back') && $('#f-back').checked);
-    if (back) S.trips.push({ id: id(), date, time: fromMin(toMin(time) + 1), fromId: toId, toId: fromId, miles: m, kind: nt.kind, why: nt.why, auto: false });
     // repair the chain: if the next trip that day still starts where this one started, it really started here
     const next = S.trips.filter(t => t.date === date && t.id !== nt.id && toMin(t.time) > toMin(time)).sort(byTime)[0];
     let fixed = '';
-    if (!back && next && next.fromId === fromId && next.toId !== toId) { const nm = await milesBetween(toId, next.toId); if (nm != null) { next.fromId = toId; next.miles = nm; fixed = pname(toId); } }
+    if (!back && next && next.fromId === fromId && next.toId !== toId) {
+      el.disabled = true;
+      const nm = await milesBetween(toId, next.toId);
+      el.disabled = false;
+      if (!el.isConnected || book !== S) return;
+      if (nm != null) { next.fromId = toId; next.miles = nm; fixed = pname(toId); }
+    }
+    S.trips.push(nt);
+    if (back) S.trips.push({ id: id(), date, time: fromMin(toMin(time) + 1), fromId: toId, toId: fromId, miles: m, kind: nt.kind, why: nt.why, auto: false });
     handMoved(S.trips[S.trips.length - 1], m * (back ? 2 : 1));
-    clearUndo(); jumpTo(date); save(); closeSheet(); render(); toast(fixed ? tr('Saved. The next trip now starts at {place}.', { place: fixed }) : tr(back ? 'Saved, there and back' : 'Trip saved'));
+    if (!save()) return;
+    clearUndo(); jumpTo(date); closeSheet(); render(); toast(fixed ? tr('Saved. The next trip now starts at {place}.', { place: fixed }) : tr(back ? 'Saved, there and back' : 'Trip saved'));
   },
   askback: () => { askBack(); },
   notbetween: () => { askBack(); sheetState.placed = true; return actions.saveadd($('[data-act=saveadd]')); },
@@ -1534,8 +1565,10 @@ const actions = {
     $$('#ask button').forEach(b => { b.disabled = true; }); $('#ask-note').textContent = tr('Working out the miles…');
     const mi = parseMiles(val('#f-miles')), fromId = resolvePlace($('#f-from').value, sheetState.fromId);
     if (mi > 0) S.pairs[pairKey(fromId, toId)] = mi;   // miles they typed count for that drive
-    const all = await splitTrip(t, toId, { why: val('#f-why'), kind: sheetState.kindSet ? sheetState.kind : null, time: sheetState.timeSet ? val('#f-time') : null });
-    clearUndo(); jumpTo(t.date); save(); closeSheet(); render();
+    const all = await splitTrip(el, t, toId, { why: val('#f-why'), kind: sheetState.kindSet ? sheetState.kind : null, time: sheetState.timeSet ? val('#f-time') : null });
+    if (!el.isConnected) return;
+    if (all === null || !save()) { askBack(); return; }
+    clearUndo(); jumpTo(t.date); closeSheet(); render();
     toast(tr(all ? 'Saved. Drove fixed the miles.' : 'Split in two. Tap a trip to type its miles.'));
   },
   saveedit() {
@@ -1553,13 +1586,14 @@ const actions = {
       const np = { id: id(), lat: null, lon: null, name: v, addr: '', street: '', number: '', city: '' }; S.places.push(np); t[key] = np.id; return true;
     };
     if (!change('fromId', $('#f-fromname').value) || !change('toId', $('#f-toname').value)) return;
-    if (t.fromId === t.toId) return setErr(tr('From and To are the same place.'));
+    if (t.fromId === t.toId) { if (!DEMO) S = JSON.parse(committed); return setErr(tr('From and To are the same place.')); }
     const nd = $('#f-date').value || t.date; if (nd > ymd(new Date())) return setErr(tr('That day hasn\'t come yet. Pick today or an earlier day.'));
     t.time = $('#f-time').value || t.time; t.date = nd;
     if (t.miles !== mi) S.pairs[pairKey(t.fromId, t.toId)] = mi;
     t.miles = mi; t.why = val('#f-why'); if (sheetState.kindSet) t.kind = sheetState.kind;
     if (S.last && S.last.by === t.id) handUndone();
-    clearUndo(); jumpTo(t.date); save(); closeSheet(); render(); toast(tr('Saved'));
+    if (!save()) return;
+    clearUndo(); jumpTo(t.date); closeSheet(); render(); toast(tr('Saved'));
   },
   async savemissed(el) {
     const t = S.trips.find(x => x.id === sheetState.tripId); if (!t) return closeSheet();
@@ -1567,16 +1601,20 @@ const actions = {
     const bId = resolvePlace(txt, sheetState.stopId);
     if (bId === t.fromId || bId === t.toId) return setErr(tr('That is where this trip starts or ends. Pick the place in between.'));
     el.disabled = true; el.textContent = tr('Working out the miles…');
-    const all = await splitTrip(t, bId);
-    clearUndo(); save(); closeSheet(); render();
+    const all = await splitTrip(el, t, bId);
+    if (!el.isConnected) return;
+    el.disabled = false; el.textContent = tr('Save');
+    if (all === null || !save()) return;
+    clearUndo(); closeSheet(); render();
     toast(tr(all ? 'Split in two trips' : 'Split in two. Tap a trip to type its miles.'));
   },
-  deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); if (S.last && S.last.by === sheetState.tripId) handUndone(); clearUndo(); save(); closeSheet(); render(); } },
+  deltrip: () => { if (confirm(tr('Delete this trip?'))) { S.trips = S.trips.filter(x => x.id !== sheetState.tripId); if (S.last && S.last.by === sheetState.tripId) handUndone(); if (!save()) return; clearUndo(); closeSheet(); render(); } },
   async dosend(el) {
     if (sheetState.sending) return;
+    if (rangeTrips(sheetState.from, sheetState.to).some(mileageMissing)) return toast(mileageWarning());
     const name = val('#s-name'), rate = val('#s-rate').replace(',', '.');
     if (rate && !(parseFloat(rate) > 0)) return toast(tr('Type the rate like 0.70, or leave it empty.'));
-    S.settings.name = name; S.settings.rate = rate; save();
+    S.settings.name = name; S.settings.rate = rate; if (!save()) return;
     const lang = S.settings.reportLang === 'es' ? 'es' : 'en';   // English unless Español was picked on this sheet
     const keep = S.settings.lang; S.settings.lang = lang; let rows = reportRows(sheetState.from, sheetState.to); S.settings.lang = keep;
     if (!rows.length) return toast(tr('No Work trips in these dates.'));
@@ -1595,58 +1633,63 @@ const actions = {
       if (await shareFile(blob, fname + (format === 'csv' ? '.csv' : '.pdf'))) { closeSheet(); toast(tr('Report ready')); }
     } finally {
       clearTimeout(slow); sheetState.sending = false;
-      if (el.isConnected) { el.disabled = false; el.textContent = tr('Send'); }
+      if (el.isConnected) { el.textContent = tr('Send'); sendSum(); }
     }
   },
   savesettings() {
-    keepSettings();
     const rate = val('#st-rate').replace(',', '.');
     if (rate && !(parseFloat(rate) > 0)) return toast(tr('Type the rate like 0.70, or leave it empty.'));
     S.settings.name = val('#st-name'); S.settings.rate = rate; S.settings.weekendPersonal = $('#st-weekend').checked; S.settings.showTime = $('#st-time').checked;
-    save(); closeSheet(); render(); toast(tr('Saved'));
+    if (!save()) return;
+    closeSheet(); render(); toast(tr('Saved'));
   },
   async backup() {
-    keepSettings(); const keptB = S.lastBackup; S.lastBackup = Date.now();   // the file itself records that it is a backup
-    const blob = new Blob([JSON.stringify({ app: 'Drove', saved: new Date().toISOString(), data: S }, null, 1)], { type: 'application/json' });
-    if (await shareFile(blob, `Drove backup ${ymd(new Date())}.json`)) {
-      S.nudgeAfter = null; save();
-      if (sheetState.mode === 'settings') settingsSheet(); render(); toast(tr('Backup saved'));
-    } else S.lastBackup = keptB;
+    // An export must still work if this device can no longer save to storage.
+    const book = S, stamp = Date.now(), copy = { ...S, lastBackup: stamp };
+    const blob = new Blob([JSON.stringify({ app: 'Drove', saved: new Date().toISOString(), data: copy }, null, 1)], { type: 'application/json' });
+    if (await shareFile(blob, `Drove backup ${ymd(new Date())}.json`) && S === book) {
+      S.lastBackup = stamp; S.nudgeAfter = null;
+      if (!save()) return;
+      if (sheetState.mode === 'settings') settingsSheet();
+      render(); toast(es() ? 'Comprueba que tienes el archivo de respaldo.' : 'Check that you have the backup file.');
+    }
   },
   restore: () => $('#restore-file').click(),
-  wipe: () => { if (confirm(tr('Delete every trip and place on this phone? This cannot be undone.'))) { const lang = S.settings.lang; localStorage.removeItem(KEY); S = fresh(); S.settings.lang = lang; U.status = null; save(); closeSheet(); render(); } }
+  wipe: () => { if (confirm(tr('Delete every trip and place on this phone? This cannot be undone.'))) { const lang = S.settings.lang; S = fresh(); S.settings.lang = lang; if (!save()) return; U.status = null; closeSheet(); render(); } }
 };
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   const el = e.target.closest('button,[data-edit]'); if (!el) return;
-  if (sheetState.mode === 'settings' && el.closest('#sheet') && !el.matches('[data-act=close]')) keepSettings();
+  if (sheetState.mode === 'settings' && el.closest('#sheet') &&
+      !el.matches('[data-act=close],[data-act=savesettings],[data-act=wipe],[data-act=restore]') &&
+      !keepSettings() && el.dataset.act !== 'backup') return;
   if (el.dataset.tour) { if (el.dataset.tour === 'end') endTour(); else if (el.dataset.tour === 'back') { tourState.i--; showStep(); } else tourNext(); return; }
   if (el.dataset.homepick) {
-    const hit = el.dataset.homepick === 'typed' ? { addr: H.q || val('#h-q'), lat: null, lon: null } : H.hits[+el.dataset.homepick];
-    if (!hit || !hit.addr) return setErr(tr(H.what === 'work' ? 'Type the address first.' : 'Type your home address first.'));
+    const hit = el.dataset.homepick === 'typed' ? { addr: val('#h-q'), lat: null, lon: null } : H.hits[+el.dataset.homepick];
+    if (!hit || !hit.addr || !hit.addr.trim()) return setErr(tr(H.what === 'work' ? 'Type the address first.' : 'Type your home address first.'));
     if (H.what === 'work') { if (!setWork(addressPlace(hit).id)) return; toast(tr('Place of work saved')); }
-    else { setHome(hit); toast(tr('Home saved')); }
+    else { if (!setHome(hit)) return; toast(tr('Home saved')); }
     if (sheetState.mode === 'home' || sheetState.mode === 'work') closeSheet();
     render(); return;
   }
   if (el.dataset.workpick) { if (setWork(el.dataset.workpick)) { closeSheet(); render(); toast(tr('Place of work saved')); } return; }
   if (el.dataset.pick) return pickPlace(el.dataset.for, el.dataset.pick);
   if (el.hasAttribute('data-pick-group')) return pickPlace(el.dataset.for, el.parentElement.querySelector('select').value);
-  if (el.dataset.pickLang) { S.settings.lang = el.dataset.pickLang; S.langChosen = true; save(); render(); scrollTo(0, 0); return; }
+  if (el.dataset.pickLang) { S.settings.lang = el.dataset.pickLang; S.langChosen = true; if (!save()) return; render(); scrollTo(0, 0); return; }
   if (el.dataset.choose) { endTour(); U.startStep = el.dataset.choose; render(); scrollTo(0, 0); return; }
   if (el.dataset.park) return parkSend(el.dataset.park);
   if (el.dataset.show) return showMe(el.dataset.show);
   if (el.dataset.edit) { endTour(); return editSheet(el.dataset.edit); }
-  if (el.dataset.kind) { const t = S.trips.find(x => x.id === el.dataset.trip); if (t) { t.kind = el.dataset.kind; save(); render(); } return; }
+  if (el.dataset.kind) { const t = S.trips.find(x => x.id === el.dataset.trip); if (t) { t.kind = el.dataset.kind; if (!save()) return; render(); } return; }
   const press = () => el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el));
   if (el.dataset.sk) { press(); sheetState.kind = el.dataset.sk; sheetState.kindSet = true; return; }
   if (el.dataset.fmt) { press(); sheetState.format = el.dataset.fmt; return; }
-  if (el.dataset.period) { press(); S.settings.period = el.dataset.period; save(); [sheetState.from, sheetState.to] = periodRange(el.dataset.period); $('#s-from').value = sheetState.from; $('#s-to').value = sheetState.to; sendSum(); return; }
-  if (el.dataset.mode) { press(); const was = auto(); S.settings.mode = el.dataset.mode; save(); if (!was && auto()) { closeSheet(); checkIn(false); } else render(); return; }
-  if (el.dataset.rlang) { press(); S.settings.reportLang = el.dataset.rlang; save(); const n = $('#s-why-note'); if (n) { const w = whyNote(); n.hidden = !w.show; n.textContent = w.text; } return; }
+  if (el.dataset.period) { S.settings.period = el.dataset.period; if (!save()) return; press(); [sheetState.from, sheetState.to] = periodRange(el.dataset.period); $('#s-from').value = sheetState.from; $('#s-to').value = sheetState.to; sendSum(); return; }
+  if (el.dataset.mode) { const was = auto(); S.settings.mode = el.dataset.mode; if (!save()) return; press(); if (!was && auto()) { closeSheet(); checkIn(false); } else render(); return; }
+  if (el.dataset.rlang) { S.settings.reportLang = el.dataset.rlang; if (!save()) return; press(); const n = $('#s-why-note'); if (n) { const w = whyNote(); n.hidden = !w.show; n.textContent = w.text; } return; }
   if (el.dataset.lang) {
-    S.settings.lang = el.dataset.lang; save();   // the report's language is its own choice, on the Send report sheet
+    S.settings.lang = el.dataset.lang; if (!save()) return;   // the report's language is its own choice, on the Send report sheet
     if (sheetState.mode === 'settings') { render(); settingsSheet(); } else render();
     return;
   }
@@ -1655,17 +1698,20 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   if (e.target.id === 'restore-file') {
     const f = e.target.files[0]; if (!f) return;
+    e.target.value = '';   // also allow retrying the same file after a failed save
     try {
       const j = JSON.parse(await f.text()); if (!j || j.app !== 'Drove' || !j.data || !Array.isArray(j.data.trips)) throw 0;
+      const count = j.data.trips.length;
       j.data = checkedBackup(j.data);
+      if (j.data.trips.length !== count) throw Error('incomplete');
       if (!confirm(tr('Open this backup with {n} trips? It replaces what is on this phone now.', { n: j.data.trips.length }))) return;
       const lang = S.settings.lang;
       S = Object.assign(fresh(), j.data); S.settings = Object.assign(fresh().settings, S.settings || {}); S.settings.lang = lang; S.onboarded = true; S.langChosen = true;
-      U.status = null; save(); closeSheet();
+      if (!save()) return;
+      U.status = null; closeSheet();
       const newest = S.trips.map(t => t.date).sort().pop(); if (newest) jumpTo(newest);
       render(); toast(tr(S.trips.length === 1 ? 'Backup opened: 1 trip.' : 'Backup opened: {n} trips.', { n: S.trips.length }));
     } catch (err) { toast(tr('That file is not a Drove backup.')); }
-    e.target.value = '';
   }
   if (e.target.id === 'f-date' && sheetState.mode === 'add') {
     // another day: From follows that day, as long as it is still what Drove filled in
@@ -1712,27 +1758,29 @@ document.addEventListener('focusout', e => {
   if (e.target === marked) marked = null;
   if (id_ === 'f-from' || id_ === 'f-to' || id_ === 'f-stop') setTimeout(() => { const tgt = id_.slice(2), box = $('#ac-' + tgt); if (box && !(document.activeElement && document.activeElement.closest('#ac-' + tgt))) box.innerHTML = ''; autoMiles(); }, 200);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Enter' && e.target.id === 'help-q') { e.target.blur(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) closeSheet(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'h-q') { e.preventDefault(); homeFind(); return; } if (e.key === 'Enter' && e.target.id === 'help-q') { e.target.blur(); return; } if (e.key === 'Escape') { if (tourState) endTour(); else if (askBack()) return; else if ($('#how-wrap') && !$('#how-wrap').hidden) howClose(); else if (!$('#sheet-wrap').hidden) dismissSheet(); } });
 $('#sheet-wrap').addEventListener('click', e => {
   if (e.target.id !== 'sheet-wrap') return;
   // a form with typing in it stays open: only Close or Save closes it, so nothing typed is lost
   if (['add', 'edit', 'missed', 'home', 'work'].includes(sheetState.mode) && $$('#sheet input.field').some(i => i.type !== 'date' && i.type !== 'time' && i.value !== i.defaultValue)) return;
-  closeSheet();
+  dismissSheet();
 });
 addEventListener('resize', () => { if (tourState) { const st = tourState.steps[tourState.i]; placeCard($('#tour'), st.sel && $(st.sel)); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.onboarded) return;
   // at the next stop with a moving picture, Help or Settings still open: put it away, so the trip is saved (what was typed in Settings is kept)
-  if (auto() && Date.now() - U.lastCheck > RECHECK_MS) { howClose(true); if (['help', 'settings'].includes(sheetState.mode)) { keepSettings(); closeSheet(); } }
+  if (auto() && Date.now() - U.lastCheck > RECHECK_MS) { howClose(true); if (['help', 'settings'].includes(sheetState.mode)) { if (!keepSettings()) return; closeSheet(); } }
   if (auto() && Date.now() - U.lastCheck > RECHECK_MS && $('#sheet-wrap').hidden) checkIn(false).then(catchUp); else catchUp();
 });
 
 /* ---------- start ---------- */
 if (DEMO) { const last = S.trips[S.trips.length - 1]; U.status = { kind: 'logged', tripId: last.id, undo: { tripId: last.id, last: { placeId: last.fromId, t: new Date().toISOString() }, placeId: null } }; }
+if (migrate) save();
+if (!readable) toast(es() ? 'No se pudieron leer los datos. Vuelve a abrir Drove.' : 'Could not read your records. Reopen Drove.');
 render();
 if (!DEMO && S.onboarded && auto()) checkIn(false).then(catchUp); else if (!DEMO && S.onboarded) catchUp();
 if (!DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // unfunded.ai counts openings: Drove asks for one empty address, and no place, trip or name is in it. A copy anywhere else counts nothing.
-try { if (!DEMO && self === top && /(^|\.)unfunded\.ai$/.test(location.hostname)) new Image().src = '/opened/drove'; } catch (e) {}
+try { if (!DEMO && self === top && /(^|\.)unfunded\.ai$/.test(location.hostname)) new Image().src = 'https://unfunded.ai/opened/drove'; } catch (e) {}
 window.__drove = { state: () => S, checkIn, ui: U, parkPicture, askHelp, topics: TOPICS, guides: GUIDES, tr };
 })();
